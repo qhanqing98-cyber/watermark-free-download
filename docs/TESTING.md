@@ -203,3 +203,20 @@
 
 验证：`node research/wx_probe_https.js`（同地址 http/https 对比）；`check.ps1 -Publish` 退出码 0，
 重新生成 `无水印下载_v1.4.1.apk`（5,544.1 KB，`versionCode=6`）。
+
+### v1.4.1 真机验收 · 2026-11-29 · 所有者实测
+
+真机验证：**公众号「图片消息（图集）」解析与下载成功，图片无水印**（原话「可下载且无水印」）。
+
+结论：
+- 图集解析链路（`picture_page_info_list` → `original_info.cdn_url`）**真机通过**
+- 顺带确认 **http→https 升级在真机生效**——图集原图地址本身是 `http://320.wxapp.tc.qq.com/…`，
+  如果没升级会被 `cleartextTrafficPermitted="false"` 拦掉、下载必失败；既然下载成功，说明 `Urls.preferHttps()` 起了作用
+- v1.4.0 那个「页面里没有 js_content」的失败已闭环
+
+仍未验证：
+- ⚠️ 设备型号与 Android 版本未记录
+- ⚠️ 图集里的视频 / 实况照片（`live_photo.format_info`）未处理
+- ⚠️ 超过 20 张的图集未实测（代码取源码里第一次出现的完整数组，理论上不受展示层 `slice(0, 20)` 限制）
+- ⚠️ 公众号文章内嵌视频仍不支持
+- ⚠️ 需要关注 / 登录才能看的文章未测
