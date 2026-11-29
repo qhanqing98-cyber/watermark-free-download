@@ -21,7 +21,9 @@ import org.json.JSONObject
  *     所以要用 fileId 重新拼原图地址，而不是裁剪原 URL
  *   - 图片下载**不需要** Referer，但带上无妨
  *
- * 未实测：视频笔记、实况照片（缺样本，字段按公开结构实现，等拿到链接再收口）。
+ * 未留样本：视频笔记、实况照片的原始 JSON 没有入库。这两条链路 2026-11-29 已由所有者
+ * 真机实测可用（见 docs/TESTING.md），但字段结构若被平台改动，需要重新抓链接用
+ * `research/xhs_fetch.js` 打印真实字段再改，别凭这段注释猜。
  */
 object XhsNote {
 
@@ -106,7 +108,7 @@ object XhsNote {
             }
         }
 
-        // ---- 视频（未实测，缺视频样本）----
+        // ---- 视频（真机实测可用 2026-11-29；原始 JSON 未留样本）----
         val video = note.optJSONObject("video")
         var coverFromVideo = ""
         if (video != null) {
@@ -134,7 +136,7 @@ object XhsNote {
                 }
             }
 
-            // 2) 原始码流 key（更干净，但未实测可用性，放候选末尾）
+            // 2) 原始码流 key（理论上更干净，但没有单独验证过可用性，故放候选末尾）
             val originKey = video.optJSONObject("consumer")?.optString("originVideoKey").orEmpty()
             if (originKey.isNotBlank()) urls.add("$HOST_VIDEO/$originKey")
 
@@ -190,7 +192,7 @@ object XhsNote {
         return sorted.mapNotNull { e -> e.optString("url").takeIf { s -> s.isNotBlank() } }
     }
 
-    /** 实况照片的动态部分（未实测，字段按公开结构实现） */
+    /** 实况照片的动态部分（真机实测可用 2026-11-29；动态部分能否在相册里按实况播放未单独验证） */
     private fun livePhotoUrl(img: JSONObject): String {
         if (!img.optBoolean("livePhoto")) return ""
         val stream = img.optJSONObject("stream") ?: return ""

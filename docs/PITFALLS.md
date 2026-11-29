@@ -137,14 +137,13 @@ Git Bash 风格路径在切到别的目录后被 Java 解析成 `\d\桌面\...`�
 - 怎么验证：`node research/xhs_probe_img.js`（各变体状态码 + JPEG 头里的宽高 + 字节数）、`node research/xhs_probe_verify2.js`（批量）。
 - 代码位置：`platform/xhs/XhsNote.kt` 的 `HOST_ORIGIN` 与 candidates 顺序。
 
-## 19. 小红书：短链有两个域名；视频 / 实况照片尚未实测（部分推断）
+## 19. 小红书：短链有两个域名；视频 / 实况照片字段（已真机实测可用）
 
 - 分享短链有 `xhslink.com` 与 `xhslink.cn` 两个域名（iOS 版 App 给的是 `.cn`），两个都要认，
   漏一个会「静默失败」（解析不出 id 而不是报错）。顺带：`xiaohongshu.com` 还有 `/explore/`、
   `/discovery/item/`、`/item/`、`/note/` 四种笔记路径。
-- **视频笔记与实况照片（live photo）未实测**：`XhsNote` 里按公开结构写了
-  `video.media.stream.h264[].masterUrl`（按 avgBitrate 降序）与 `consumer.originVideoKey`、
-  `imageList[].livePhoto + stream.h264[0].masterUrl`，但项目里目前没有视频 / 实况样本。
-  第一次拿到视频链接时，务必先用探针打印真实字段再下结论。
-- 怎么验证：`node research/xhs_fetch.js <分享链接>` 打印 `hasVideo`、`video` 结构与 `livePhoto`；
-  目前两条测试链接都是纯图文（`hasVideo: false`）。
+- **视频笔记与实况照片已由所有者真机实测可用**（2026-11-29，见 `docs/TESTING.md`）：
+  `XhsNote` 里取 `video.media.stream.h264[].masterUrl`（按 avgBitrate 降序）、
+  `consumer.originVideoKey` 作为候选，`imageList[].livePhoto + stream.h264[0].masterUrl` 取动态部分。
+  ⚠️ 但**没有留样本**：这两条链路的原始 JSON 未入库，日后失效要重新抓，别指望历史样本。
+- 怎么验证：`node research/xhs_fetch.js <分享链接>` 打印 `hasVideo`、`video` 结构与 `livePhoto`。

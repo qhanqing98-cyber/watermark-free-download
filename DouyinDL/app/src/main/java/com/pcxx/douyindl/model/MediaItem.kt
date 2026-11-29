@@ -9,7 +9,7 @@ enum class MediaKind { IMAGE, VIDEO }
  * @param url        首选地址（已是无水印 / 原图）
  * @param candidates 备用地址，按优先级排列；[url] 失败时依次重试
  * @param ext        期望扩展名提示（空 = 按响应 Content-Type 决定）
- * @param liveUrl    小红书实况照片的动态部分（**未实测**，拿到样本后再验证）
+ * @param liveUrl    小红书实况照片的动态部分（真机实测可用 2026-11-29；动态部分能否在相册按实况播放未单独验证）
  */
 data class MediaItem(
     val kind: MediaKind,
