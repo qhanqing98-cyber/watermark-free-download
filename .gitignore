@@ -1,0 +1,26 @@
+# ---- Android / Gradle 构建产物 ----
+DouyinDL/.gradle/
+DouyinDL/build/
+DouyinDL/app/build/
+DouyinDL/app/release/
+*.hprof
+
+# ---- 本机路径相关（不入库）----
+DouyinDL/local.properties
+DouyinDL/.idea/
+DouyinDL/*.iml
+
+# ---- 抓取样本（体积大的原始 JSON 是本地证据，不入库）----
+research/*.json
+research/*.txt
+
+# ---- 杂项 ----
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
+
+# 说明：以下文件是**故意**入库的，不要加进这里
+#   DouyinDL/keystore/douyindl.jks   签名证书（自用项目，口令在 app/build.gradle.kts）
+#   DouyinDL-APK/*.apk               交付给手机的安装包（README 直接引用）
+#   research/probe_*.js、analyze.js  复现用的抓取脚本
