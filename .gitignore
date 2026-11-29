@@ -10,9 +10,13 @@ DouyinDL/local.properties
 DouyinDL/.idea/
 DouyinDL/*.iml
 
-# ---- 抓取样本（体积大的原始 JSON 是本地证据，不入库）----
+# ---- 抓取样本（体积大的原始页面 / JSON 是本地证据，不入库）----
 research/*.json
 research/*.txt
+research/*.html
+research/*.jpg
+research/*.png
+research/*.mp4
 
 # ---- 杂项 ----
 *.tmp

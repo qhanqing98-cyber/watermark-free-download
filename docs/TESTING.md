@@ -67,3 +67,34 @@
 - ⚠️ 具体设备型号与 Android 版本未记录（只确认「能用」，未记录机型）
 - ⚠️ 单条图文样本通过 ≠ 覆盖所有图文形态（长图 / 九图以上 / 混合视频的图文作品未单独验证）
 - ⚠️ Android 9 及以下的 `saveViaFile` 路径仍未在设备上跑过
+
+---
+
+## v1.3.0 多平台重构 · 2026-11-29 · lead
+
+改动：整体分层重构，新增小红书支持。新增 `core/`、`model/`、`platform/`（含 `douyin/`、`xhs/`）、`download/`、`ui/`；
+抖音逻辑从 `WebViewParser.kt` / `AwemeInfo.kt` / `LinkParser.kt` 搬入对应目录（行为未改）；
+小红书走纯 HTTP + WebView 兜底；UI 改为多作品卡片列表（支持一次粘贴多条、混合平台）。
+`versionCode 3 → 4`，`versionName 1.2.0 → 1.3.0`。
+
+脚本验证：
+- `pwsh -File scripts/check.ps1` 退出码 0 —— `BUILD SUCCESSFUL in 2m 11s`，APK 生成、`apksigner` 验签通过、
+  `versionCode=4 versionName=1.3.0`、源码/产物时间一致性检查通过
+- `pwsh -File scripts/check.ps1 -Publish` 退出码 0，产物复制为 `DouyinDL-APK/无水印下载_v1.3.0.apk`（5,531.1 KB）
+- APK 内容抽查：`aapt2 dump badging` 显示 `versionCode=4 / versionName=1.3.0 / application-label='无水印下载' /
+  launchable-activity=com.pcxx.douyindl.ui.MainActivity`；dex 里确认存在 `platform/xhs/XhsNote`、
+  `platform/xhs/XhsHtmlParser`、`platform/douyin/DouyinWebParser`、`platform/Platforms`、`ui/PostAdapter`
+- **算法等价验证**：把 Kotlin 的 `PageJson.extractInitialState` / `sanitizeUndefined` 与 `XhsNote` 的
+  字段映射逐行复刻到 `research/xhs_verify_kotlin_logic.js`，喂两条真实链接的完整 HTML，结果为：
+  `6a210edc…` → 作者 Amphitrite、2 图；`6a1f97d7…` → 作者 墨线生画社、8 图；
+  每张原图均生成 `https://sns-img-bd.xhscdn.com/{fileId}` + 3 个候选，与探针实测结果一致
+
+真机验证：**未做**（本轮无设备）。小红书链路的网络行为已用 Node 探针在真机网络环境下实测过
+（见 `docs/PITFALLS.md` 16–19），但 **Kotlin 侧运行结果、多作品 UI、分平台相册目录都还没有真机确认**。
+
+未验证：
+- ⚠️ 小红书 Kotlin 解析与下载的真机结果（探针等价 ≠ 真机通过）
+- ⚠️ 小红书视频笔记 / 实况照片（缺样本，代码已按公开结构实现）
+- ⚠️ 一次粘贴多条链接的列表 UI 与滚动状态
+- ⚠️ 抖音侧重构后是否与 v1.2.0 行为一致（代码逻辑照搬，但未真机回归）
+- ⚠️ Android 9 及以下的 `saveViaFile` 路径

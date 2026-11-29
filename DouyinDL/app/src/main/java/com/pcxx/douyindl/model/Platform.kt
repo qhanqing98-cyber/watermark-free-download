@@ -1,0 +1,26 @@
+package com.pcxx.douyindl.model
+
+/**
+ * 支持的平台。
+ *
+ * 新增平台只需：在枚举里加一项 + 在 platform/ 下补 `XxxLinkResolver` / `XxxParser`，
+ * 再到 [com.pcxx.douyindl.platform.Platforms] 注册，UI 层不用改。
+ *
+ * @param id      内部标识，也会写进日志
+ * @param label   界面展示名
+ * @param album   相册子目录名（保存位置：Pictures|Movies/<album>）
+ * @param referer 下载 / 预览媒体时必带的 Referer（不带会被 CDN 403）
+ */
+enum class Platform(
+    val id: String,
+    val label: String,
+    val album: String,
+    val referer: String,
+) {
+    DOUYIN("douyin", "抖音", "抖音下载", "https://www.douyin.com/"),
+    XHS("xhs", "小红书", "小红书下载", "https://www.xiaohongshu.com/");
+
+    companion object {
+        fun ofId(id: String): Platform? = entries.firstOrNull { it.id == id }
+    }
+}

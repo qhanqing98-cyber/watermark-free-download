@@ -22,7 +22,7 @@
         tools:targetApi="34">
 
         <activity
-            android:name=".MainActivity"
+            android:name=".ui.MainActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize">
@@ -32,21 +32,26 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- 支持从抖音「分享 -> 更多」直接把链接发到本应用 -->
+            <!-- 支持从抖音 / 小红书「分享 -> 更多」直接把文案发到本应用 -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
 
-            <!-- 支持点击抖音链接直接打开本应用 -->
+            <!-- 支持点击分享链接直接打开本应用 -->
             <intent-filter android:autoVerify="false">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <!-- 抖音 -->
                 <data android:scheme="https" android:host="v.douyin.com" />
                 <data android:scheme="https" android:host="www.douyin.com" />
                 <data android:scheme="https" android:host="www.iesdouyin.com" />
+                <!-- 小红书（两个短链域名都要，iOS 版 App 给的是 xhslink.cn） -->
+                <data android:scheme="https" android:host="www.xiaohongshu.com" />
+                <data android:scheme="https" android:host="xhslink.com" />
+                <data android:scheme="https" android:host="xhslink.cn" />
             </intent-filter>
         </activity>
     </application>

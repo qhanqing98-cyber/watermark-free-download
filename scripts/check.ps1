@@ -86,7 +86,7 @@ Write-Host "    versionCode=$vc versionName=$vn"
 # ---- 7. 可选：发布到交付目录 ----
 if ($Publish) {
     Step "复制到 DouyinDL-APK"
-    $dest = Join-Path $root "DouyinDL-APK\抖音下载_v$vn.apk"
+    $dest = Join-Path $root "DouyinDL-APK\无水印下载_v$vn.apk"
     Copy-Item $apk $dest -Force
     Write-Host "    -> $dest"
 }

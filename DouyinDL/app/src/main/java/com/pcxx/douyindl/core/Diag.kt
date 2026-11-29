@@ -1,4 +1,4 @@
-package com.pcxx.douyindl
+package com.pcxx.douyindl.core
 
 import android.util.Log
 
@@ -6,9 +6,11 @@ import android.util.Log
  * 全局诊断日志。
  *
  * 同时输出到三个地方，便于在没有调试器的情况下定位问题：
- *   1. logcat（接 USB 时用 adb logcat -s DYDL 看）
+ *   1. logcat（接 USB 时用 `adb logcat -s DYDL` 看）
  *   2. 内存环形缓冲（界面上可滚动查看）
  *   3. 界面回调（实时显示）
+ *
+ * 约定：阶段名一律大写，新增阶段时同步更新 docs/ARCH.md 的「日志阶段」表。
  */
 object Diag {
 

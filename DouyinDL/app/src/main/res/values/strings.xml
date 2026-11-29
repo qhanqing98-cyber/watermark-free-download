@@ -1,30 +1,32 @@
 <resources>
-    <string name="app_name">抖音下载</string>
-    <string name="app_subtitle">图文 · 视频 无水印解析</string>
+    <string name="app_name">无水印下载</string>
+    <string name="app_subtitle">抖音 · 小红书 图文 / 视频 无水印解析</string>
 
-    <string name="hint_input">粘贴抖音分享链接或分享文案</string>
+    <string name="hint_input">粘贴抖音 / 小红书分享链接或分享文案，可一次粘贴多条</string>
     <string name="btn_paste">读剪贴板</string>
     <string name="btn_parse">开始解析</string>
-    <string name="btn_clear">清空</string>
 
-    <string name="status_idle">把抖音里复制的链接粘进来，点「开始解析」</string>
-    <string name="status_parsing">正在解析，请稍候…</string>
+    <string name="status_idle">把链接粘进来，点「开始解析」</string>
     <string name="status_resolving_link">正在解析链接…</string>
-    <string name="status_loading_page">正在读取作品数据…</string>
-    <string name="status_retry_note">换个入口重试中…</string>
+    <string name="status_found">找到 %1$d 条作品，开始解析…</string>
+    <string name="status_parsing_multi">正在解析第 %1$d/%2$d 条（%3$s）…</string>
+    <string name="status_need_verify">对方要求完成安全验证，请在下方网页中操作，完成后会自动继续（等待时间已延长）</string>
+
+    <string name="label_meta_images">%1$s · %2$d 张图</string>
+    <string name="label_meta_video">%1$s · 视频</string>
 
     <string name="btn_save_all">全部保存到相册</string>
-    <string name="btn_copy_links">复制全部直链</string>
     <string name="btn_download_video">下载无水印视频</string>
-    <string name="btn_share">分享</string>
+    <string name="btn_copy_links">复制直链</string>
+    <string name="btn_copy_links_all">复制全部直链</string>
 
-    <string name="label_image_count">图文 · %1$d 张</string>
-    <string name="label_video">视频</string>
+    <string name="badge_video">视频</string>
+    <string name="badge_saved">已存</string>
 
     <string name="toast_clipboard_empty">剪贴板里没有内容</string>
     <string name="toast_clipboard_ok">已读入剪贴板内容</string>
-    <string name="toast_no_link">没找到抖音链接，请确认复制的是分享链接</string>
-    <string name="toast_parse_ok">解析成功</string>
+    <string name="toast_no_link">没找到可解析的链接，请确认复制的是分享链接</string>
+    <string name="toast_parse_ok_multi">解析成功 %1$d 条</string>
     <string name="toast_parse_fail">解析失败，请稍后重试或换条链接</string>
     <string name="toast_copied">直链已复制</string>
     <string name="toast_saving">正在保存 %1$d 项…</string>
@@ -32,15 +34,14 @@
     <string name="toast_save_fail">保存失败 %1$d 项</string>
     <string name="toast_permission">需要存储权限才能保存</string>
 
-    <string name="cd_cover">封面</string>
+    <string name="cd_thumb">预览图</string>
+    <string name="cd_avatar">作者头像</string>
 
     <string name="label_debug_mode">诊断模式（显示网页与日志）</string>
     <string name="btn_clear_log">清空</string>
     <string name="btn_copy_raw">复制原始数据</string>
-    <string name="toast_parse_fail_detail">解析失败：%1$s</string>
-
-    <string name="status_need_verify">抖音要求完成安全验证，请在下方网页中操作，完成后会自动继续（等待时间已延长）</string>
-    <string name="label_verify_tip">↓ 请在此完成安全验证（拖动滑块 / 点击验证）。若只是加载慢，稍等即可</string>
-    <string name="toast_no_raw">还没捕获到原始数据，先解析一次</string>
+    <string name="toast_no_raw">还没有原始数据，先解析一次</string>
     <string name="toast_raw_copied">已复制原始数据 %1$d 字符到剪贴板</string>
+
+    <string name="label_verify_tip">↓ 请在此完成安全验证（拖动滑块 / 点击验证）。若只是加载慢，稍等即可</string>
 </resources>

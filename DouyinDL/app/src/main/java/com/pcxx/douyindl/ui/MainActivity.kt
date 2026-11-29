@@ -1,0 +1,318 @@
+package com.pcxx.douyindl.ui
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import com.pcxx.douyindl.R
+import com.pcxx.douyindl.core.Diag
+import com.pcxx.douyindl.databinding.ActivityMainBinding
+import com.pcxx.douyindl.download.Downloader
+import com.pcxx.douyindl.model.MediaPost
+import com.pcxx.douyindl.platform.Platforms
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 界面与流程编排。
+ *
+ * 这里**不关心平台细节**：文本进 → [Platforms] 找出所有作品 → 逐条解析 → 列表展示 → 下载。
+ * 新增平台时这个文件基本不用改。
+ */
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var b: ActivityMainBinding
+    private lateinit var downloader: Downloader
+    private lateinit var adapter: PostAdapter
+
+    private var pendingAction: (() -> Unit)? = null
+
+    /** 诊断面板最多显示的行数 */
+    private val debugTailLines = 12
+
+    /** 最近一次解析成功的作品，供「复制原始数据」使用 */
+    private var lastPost: MediaPost? = null
+
+    private val permLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            val act = pendingAction
+            pendingAction = null
+            if (granted && act != null) act()
+            else if (!granted) toast(getString(R.string.toast_permission))
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        b = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(b.root)
+
+        downloader = Downloader(this)
+        adapter = PostAdapter(
+            onSaveAll = { post -> savePost(post) },
+            onSaveOne = { post, index -> saveOne(post, index) },
+            onCopyLinks = { post -> copyLinks(post) },
+        )
+        b.rvPosts.layoutManager = LinearLayoutManager(this)
+        b.rvPosts.adapter = adapter
+
+        b.btnPaste.setOnClickListener { readClipboard(auto = false) }
+        b.btnParse.setOnClickListener { startParse() }
+        b.btnCopyLinksTop.setOnClickListener { copyAllParsedLinks() }
+        b.btnClearLog.setOnClickListener { Diag.clear(); renderDebug() }
+        b.btnCopyRaw.setOnClickListener { copyRawJson() }
+        b.cbDebug.setOnCheckedChangeListener { _, checked -> applyDebugMode(checked) }
+
+        Diag.sink = { runOnUiThread { renderDebug() } }
+        applyDebugMode(b.cbDebug.isChecked)
+
+        // 冷启动：优先用外部传入的分享内容，其次读剪贴板
+        if (!handleIntent(intent)) readClipboard(auto = true)
+    }
+
+    // ---------------- 解析 ----------------
+
+    private fun startParse() {
+        val text = b.etInput.text?.toString().orEmpty().trim()
+        if (text.isBlank()) {
+            toast(getString(R.string.toast_no_link))
+            return
+        }
+        b.btnParse.isEnabled = false
+        adapter.submit(emptyList())
+        lastPost = null
+        Diag.clear()
+        renderDebug()
+        Diag.log("USER", "输入长度 ${text.length}")
+
+        lifecycleScope.launch {
+            setStatus(getString(R.string.status_resolving_link), busy = true)
+
+            val links = Platforms.resolveAll(text)
+            if (links.isEmpty()) {
+                Diag.log("LINK", "没有识别出可解析的作品")
+                setStatus(getString(R.string.toast_no_link), busy = false)
+                b.btnParse.isEnabled = true
+                return@launch
+            }
+            setStatus(getString(R.string.status_found, links.size), busy = true)
+            if (b.cbDebug.isChecked) b.webHost.visibility = View.VISIBLE
+
+            val ok = Platforms.parseAll(
+                links = links,
+                container = b.webHost,
+                onProgress = { index, total, link ->
+                    setStatus(
+                        getString(R.string.status_parsing_multi, index + 1, total, link.platform.label),
+                        busy = true
+                    )
+                },
+                onNeedVerify = { reason ->
+                    runOnUiThread {
+                        b.webHost.visibility = View.VISIBLE
+                        b.tvVerifyTip.visibility = View.VISIBLE
+                        setStatus(getString(R.string.status_need_verify), busy = true)
+                        Diag.log("VERIFY", reason)
+                    }
+                },
+                onPost = { post ->
+                    withContext(Dispatchers.Main) {
+                        adapter.append(post)
+                        lastPost = post
+                        b.rvPosts.scrollToPosition(adapter.itemCount - 1)
+                    }
+                }
+            )
+
+            b.webHost.visibility = View.GONE
+            b.tvVerifyTip.visibility = View.GONE
+            b.btnParse.isEnabled = true
+            if (ok > 0) {
+                setStatus(getString(R.string.toast_parse_ok_multi, ok), busy = false)
+            } else {
+                setStatus(getString(R.string.toast_parse_fail), busy = false)
+            }
+        }
+    }
+
+    /** 处理从抖音/小红书「分享」或点击链接进来的内容 */
+    private fun handleIntent(intent: Intent?): Boolean {
+        if (intent == null) return false
+        val text = when (intent.action) {
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_VIEW -> intent.dataString
+            else -> null
+        }
+        if (text.isNullOrBlank()) return false
+        b.etInput.setText(text)
+        startParse()
+        return true
+    }
+
+    private fun readClipboard(auto: Boolean) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        val clip = cm.primaryClip
+        val text = if (clip != null && clip.itemCount > 0) {
+            clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
+        } else ""
+
+        if (text.isBlank()) {
+            if (!auto) toast(getString(R.string.toast_clipboard_empty))
+            return
+        }
+        // 自动模式下只认能处理的平台链接，避免无意义的剪贴板读取提示
+        val looksLikeLink = text.contains("douyin.com") || text.contains("iesdouyin.com") ||
+            text.contains("xiaohongshu.com") || text.contains("xhslink")
+        if (auto && !looksLikeLink) return
+
+        b.etInput.setText(text)
+        b.etInput.setSelection(text.length)
+        if (!auto) toast(getString(R.string.toast_clipboard_ok))
+    }
+
+    // ---------------- 下载 ----------------
+
+    private fun savePost(post: MediaPost) {
+        ensureStorage {
+            lifecycleScope.launch {
+                val items = post.items
+                if (items.isEmpty()) return@launch
+                setStatus(getString(R.string.toast_saving, items.size), busy = true)
+
+                var ok = 0
+                items.forEachIndexed { i, item ->
+                    adapter.setItemSaving(post, i, true)
+                    val r = downloader.download(item, post.platform, buildName(post, i))
+                    adapter.setItemSaving(post, i, false)
+                    if (r) {
+                        adapter.setItemSaved(post, i)
+                        ok++
+                    } else {
+                        Diag.log("DL", "第 ${i + 1} 项失败")
+                    }
+                }
+
+                setStatus(
+                    if (ok == items.size) getString(R.string.toast_saved, ok, post.platform.album)
+                    else getString(R.string.toast_save_fail, items.size - ok),
+                    busy = false
+                )
+            }
+        }
+    }
+
+    private fun saveOne(post: MediaPost, index: Int) {
+        if (index !in post.items.indices) return
+        ensureStorage {
+            lifecycleScope.launch {
+                adapter.setItemSaving(post, index, true)
+                val ok = downloader.download(post.items[index], post.platform, buildName(post, index))
+                adapter.setItemSaving(post, index, false)
+                if (ok) adapter.setItemSaved(post, index)
+                setStatus(
+                    if (ok) getString(R.string.toast_saved, 1, post.platform.album)
+                    else getString(R.string.toast_save_fail, 1),
+                    busy = false
+                )
+            }
+        }
+    }
+
+    private fun buildName(post: MediaPost, index: Int): String {
+        val who = post.author.ifBlank { post.platform.id }
+            .replace(Regex("[\\\\/:*?\"<>|\\s]"), "_")
+            .take(16)
+        return "${who}_${post.id}_${index + 1}"
+    }
+
+    // ---------------- 复制 ----------------
+
+    private fun copyLinks(post: MediaPost) {
+        val links = post.items.joinToString("\n") { it.url }
+        if (links.isBlank()) return
+        setClipboard("post", links)
+        toast(getString(R.string.toast_copied))
+    }
+
+    /** 把所有已解析作品的直链一次性复制出去 */
+    private fun copyAllParsedLinks() {
+        val posts = adapter.all()
+        if (posts.isEmpty()) {
+            toast(getString(R.string.toast_no_raw))
+            return
+        }
+        val text = posts.joinToString("\n") { post ->
+            post.items.joinToString("\n") { it.url }
+        }
+        if (text.isBlank()) return
+        setClipboard("links", text)
+        toast(getString(R.string.toast_copied))
+    }
+
+    /** 把最近一次捕获到的原始数据复制到剪贴板，便于反馈字段结构 */
+    private fun copyRawJson() {
+        val raw = lastPost?.rawJson.orEmpty()
+        if (raw.isBlank()) {
+            toast(getString(R.string.toast_no_raw))
+            return
+        }
+        setClipboard("raw", raw)
+        toast(getString(R.string.toast_raw_copied, raw.length))
+    }
+
+    private fun setClipboard(label: String, text: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+    }
+
+    // ---------------- 杂项 ----------------
+
+    private fun applyDebugMode(on: Boolean) {
+        b.tvDebug.visibility = if (on) View.VISIBLE else View.GONE
+        if (!on) b.webHost.visibility = View.GONE
+    }
+
+    private fun renderDebug() {
+        if (!b.cbDebug.isChecked) return
+        val lines = Diag.text().split('\n').filter { it.isNotBlank() }
+        b.tvDebug.text = if (lines.size > debugTailLines) {
+            lines.takeLast(debugTailLines).joinToString("\n")
+        } else {
+            lines.joinToString("\n")
+        }
+    }
+
+    private fun setStatus(text: String, busy: Boolean) {
+        b.tvStatus.text = text
+        b.progress.visibility = if (busy) View.VISIBLE else View.GONE
+    }
+
+    private fun ensureStorage(action: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            action()
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.WRITE_EXTERNAL_STORAGE
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) action() else {
+            pendingAction = action
+            permLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
+
+    private fun toast(msg: String) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+}

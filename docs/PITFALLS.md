@@ -95,3 +95,56 @@ Git Bash 风格路径在切到别的目录后被 Java 解析成 `\d\桌面\...`�
 两者都是 `/aweme/v1/web/aweme/detail/`，图文多一个 `images[]`、`aweme_type=68`。**图文 `url_list` 不带水印这一条已于 2026-11-29 由所有者真机实测确认**（v1.2.0 的取图顺序修正有效），记录见 `docs/TESTING.md`。
 
 - 怎么验证：拿一条真实图文链接 → App 里开诊断模式「复制原始数据」→ 比对 `images[].url_list` 与 `download_url_list` 的实际下载结果；样本存 `research/` 前记得先看 `.gitignore`（`research/*.json` 不入库）。
+
+---
+
+## 16. 小红书：PC UA 会被带到登录页，页面里没有笔记数据（实测，2026-11）
+
+同一短链 `https://xhslink.cn/o/8ze4kOA2k0d`：
+
+| UA | 结果 |
+|---|---|
+| Android Chrome（移动） | 200，HTML 80KB，`__INITIAL_STATE__` 里有完整 note（8 张图） |
+| iOS Safari（移动） | 200，同上 |
+| Windows Chrome（PC） | 200，但最终 URL 变成 `/login?redirectPath=…`，state 里只有 `login/feed/layout`，**没有 noteData** |
+| 不带 UA（OkHttp 默认） | 同 PC |
+
+- 怎么验证：`node research/xhs_probe_ua.js`，四种 UA 各跑一次打印 `note` 是否为 NULL。
+- 代码位置：`core/Http.kt` 的 `UA_MOBILE` 与 `platform/xhs/XhsHtmlParser.kt` 的抓取头。
+
+## 17. 小红书：`xsec_token` 是硬门槛，去掉就 404/sec（实测）
+
+`/discovery/item/{id}?xsec_token=…` 能打开；把 query 去掉换成 `/explore/{id}`，会 302 到
+`https://www.xiaohongshu.com/404/sec_xxxx?source=xhs_sec_server&ori…`，页面里没有 noteData。
+
+- 怎么验证：`node research/xhs_probe_verify2.js` 最后一段（`[no-token /explore]` 打印 `note: NULL`）。
+- 代码位置：`XhsLinkResolver.resolve()` 用短链 302 后的**完整 URL** 作为 `pageUrl`，不要重新拼。
+
+## 18. 小红书：原图要用 fileId 重新拼，别删 `!` 后缀（实测）
+
+`imageList[].url` 形如 `http://sns-webpic-qc.xhscdn.com/<时间戳>/<hash>/<fileId>!h5_1080jpg`。
+
+| 做法 | 结果 |
+|---|---|
+| 原样用 `!h5_1080jpg` 地址 | 200，279KB，1080×1706（压缩版） |
+| **把 `!…` 后缀删掉** | **403** |
+| `https://sns-img-bd.xhscdn.com/{fileId}` | 200，**816KB**，1392×1876（= 笔记记录的原始宽高） |
+| `https://sns-img-qc.xhscdn.com/{fileId}`、`https://ci.xiaohongshu.com/{fileId}` | 200，同尺寸同大小 |
+
+图片下载**不需要 Referer**；8 张批量下载 8/8 成功、合计 2.74MB。原图本身无平台水印
+（样本里画面上的「by WLOP / https://wlop.hotcom」是画师自己的署名，不是平台叠加的）。
+
+- 怎么验证：`node research/xhs_probe_img.js`（各变体状态码 + JPEG 头里的宽高 + 字节数）、`node research/xhs_probe_verify2.js`（批量）。
+- 代码位置：`platform/xhs/XhsNote.kt` 的 `HOST_ORIGIN` 与 candidates 顺序。
+
+## 19. 小红书：短链有两个域名；视频 / 实况照片尚未实测（部分推断）
+
+- 分享短链有 `xhslink.com` 与 `xhslink.cn` 两个域名（iOS 版 App 给的是 `.cn`），两个都要认，
+  漏一个会「静默失败」（解析不出 id 而不是报错）。顺带：`xiaohongshu.com` 还有 `/explore/`、
+  `/discovery/item/`、`/item/`、`/note/` 四种笔记路径。
+- **视频笔记与实况照片（live photo）未实测**：`XhsNote` 里按公开结构写了
+  `video.media.stream.h264[].masterUrl`（按 avgBitrate 降序）与 `consumer.originVideoKey`、
+  `imageList[].livePhoto + stream.h264[0].masterUrl`，但项目里目前没有视频 / 实况样本。
+  第一次拿到视频链接时，务必先用探针打印真实字段再下结论。
+- 怎么验证：`node research/xhs_fetch.js <分享链接>` 打印 `hasVideo`、`video` 结构与 `livePhoto`；
+  目前两条测试链接都是纯图文（`hasVideo: false`）。

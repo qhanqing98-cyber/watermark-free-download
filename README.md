@@ -1,109 +1,80 @@
-# 抖音下载 · Android App
+# 无水印下载 · Android App
 
-把抖音里的**图文 / 视频无水印**内容存到手机相册。复制分享链接 → 打开 App → 解析 → 保存，全程不需要电脑。
+把**抖音 / 小红书**里的图文、视频无水印内容存到手机相册。复制分享链接 → 打开 App → 解析 → 保存，全程不需要电脑。
+
+- 包名 `com.pcxx.douyindl`（沿用旧名，可覆盖安装旧版）
+- 当前版本 **v1.3.0**（多平台重构）；安装包：`DouyinDL-APK/无水印下载_v1.3.0.apk`
 
 ---
 
-## 一、安装
-
-APK 位置：`抖音下载_v1.0.0.apk`（5.4 MB）
-
-- **系统要求**：Android 8.0 (API 26) 及以上
-- 把 APK 传到手机（微信文件传输助手 / 数据线 / 网盘都行），点击安装
-- 首次安装需在系统里允许「安装未知来源应用」
-- 应用名：**抖音下载**，包名 `com.pcxx.douyindl`
-
-> 已用自签名证书签名（v2 方案），可直接安装。因为是自签名，部分手机管家会提示"未知开发者"，选择继续安装即可。
-
-## 二、怎么用
+## 一、怎么用
 
 **方式 A：复制链接（推荐）**
 
-1. 在抖音里打开图文或视频 → 点「分享」→「复制链接」
-2. 打开本 App，它启动时会**自动读取剪贴板**里的抖音链接
-3. 点「开始解析」，几秒后看到九宫格图片预览
-4. 点「全部保存到相册」，或点单张只存那一张
+1. 在抖音 / 小红书里打开作品 → 点「分享」→「复制链接」
+2. 打开本 App，启动时会**自动读取剪贴板**
+3. 点「开始解析」→ 有几条链接就出几张卡片（**支持一次粘贴多条，两个平台混着也行**）
+4. 点卡片上的「全部保存到相册」，或点单张只存那一张
 
-**方式 B：分享直达**
+**方式 B：分享直达**：在抖音 / 小红书里「分享 → 更多」→ 选「无水印下载」，App 自动打开并解析。
 
-在抖音里点「分享」→「更多」→ 选择「抖音下载」，App 会自动打开并开始解析。
+**保存位置**
 
-**保存位置**：手机相册的 `Pictures/抖音下载`（视频存到 `Movies/抖音下载`）
+| 平台 | 图片 | 视频 |
+|---|---|---|
+| 抖音 | `Pictures/抖音下载` | `Movies/抖音下载` |
+| 小红书 | `Pictures/小红书下载` | `Movies/小红书下载` |
 
-## 三、能解析什么
+## 二、支持情况
 
-| 类型 | 结果 |
-|---|---|
-| 图文作品 | 全部原图，无抖音水印，九宫格预览，可单张或批量存 |
-| 视频作品 | 无水印 MP4 直链，多档清晰度自动选最高 |
-| 附带信息 | 标题、作者昵称、头像、封面 |
+| 平台 | 图文 | 视频 | 实况照片 |
+|---|---|---|---|
+| 抖音 | ✅ | ✅ | — |
+| 小红书 | ✅ 真机实测通过 | ⚠️ 已实现，**未实测**（缺样本） | ⚠️ 已实现，**未实测** |
 
-图文的图片本身就无水印（抖音的水印是客户端叠加的），视频取的是 Web 端播放地址，同样不带水印。
+解析出来的内容：标题、正文、作者昵称、头像、封面、全部原图 / 无水印视频直链。
 
-## 四、技术原理（关键点）
+## 三、技术原理（两个平台是两条完全不同的路）
 
-抖音在 2026 年已经封掉了绝大多数"纯请求"解析路径，本项目实测确认：
+**抖音：WebView 内拦截（纯 HTTP 已被封死）**
 
-| 路径 | 结果 |
-|---|---|
-| `iesdouyin.com/share/video/{id}` 分享页 | ❌ 页面只回"抱歉出错了，请尝试在抖音内观看" |
-| 页面内嵌 `_ROUTER_DATA` | ❌ 只剩页面配置，没有 `aweme_detail` 数据 |
-| 老接口 `web/api/v2/aweme/iteminfo` | ❌ 返回 200 但空响应体 |
-| `iesdouyin` detail 接口 | ❌ 403 blocked |
-| 复制 detail URL 重放 | ❌ 200 但空体（`a_bogus` 签名与环境绑定） |
-| **PC 详情页 `www.douyin.com/video/{id}`** | ✅ **完全可用** |
+抖音 web 端 detail 接口要 `a_bogus` 签名，且签名与浏览器环境（UA / webid / verifyFp / cookie）绑定，
+复制 URL 重放返回 200 空体。所以思路是「不自己造签名，让抖音自己算」：
+WebView 以 PC UA 加载 `www.douyin.com/video/{id}` → document-start 注入 hook 劫持 XHR/fetch →
+页面自己发签名请求 → hook 捕获响应 → 解析。失败退 `/note/{id}`；遇到滑块验证自动展开网页让用户操作。
 
-所以采用**真机 WebView 内拦截**方案，核心思路是"不自己造签名，让抖音自己算"：
+**小红书：纯 HTTP（页面里就有数据）**
 
-```
-用户粘贴链接
-      ↓
-① LinkParser        正则提取 URL → 短链 302 重定向 → 拿到 aweme_id
-      ↓
-② WebView 加载      https://www.douyin.com/video/{aweme_id}（PC UA）
-      ↓
-③ 注入 hook         抢在页面脚本前执行，劫持 XHR / fetch
-      ↓
-④ 页面自身请求      抖音 JS 算好 a_bogus 签名，调 /aweme/v1/web/aweme/detail/
-      ↓
-⑤ hook 捕获响应     通过 JSBridge 把 124KB 的 detail JSON 回传原生
-      ↓
-⑥ AwemeInfo.parse   抽取 images[].url_list / video.play_addr / bit_rate
-      ↓
-⑦ 展示 + 保存        Coil 预览（带 Referer），MediaStore 写入相册
-```
+笔记页 HTML 内嵌 `window.__INITIAL_STATE__`，里面有完整 note。只要两个前提：
+**移动端 UA**（PC UA 会被 302 到 `/login`）+ **保留分享链接里的 `xsec_token`**（去掉会 302 到 `/404/sec_…`）。
+原图地址用 `https://sns-img-bd.xhscdn.com/{fileId}` 重新拼，比页面里的 `!h5_1080jpg` 压缩版大 3 倍。
+不成功时再用 WebView 读 `__INITIAL_STATE__` 兜底。
 
-**hook 注入走两条路互为备份**（`WebViewParser.kt`）：
-1. `shouldInterceptRequest` 改写主文档 HTML，把 `<script>` 插到 `<head>` 最前面
-2. `onPageStarted` / `onPageCommitVisible` / `onPageFinished` 三处 `evaluateJavascript`
+设计细节、平台差异对照表、加新平台的标准动作见 `docs/ARCH.md`；踩过的坑见 `docs/PITFALLS.md`。
 
-**数据回传也是双通道**：`DYBridge.onData()` 优先，`console.log('DYHOOK::')` 兜底。
-
-## 五、项目结构
+## 四、项目结构
 
 ```
-DouyinDL/
-├── settings.gradle.kts          依赖仓库（阿里云镜像加速）
-├── build.gradle.kts             AGP 8.6.1 + Kotlin 1.9.24
-├── gradle.properties            ⚠️ 含 android.overridePathCheck=true
-├── local.properties             sdk.dir
-├── keystore/douyindl.jks        签名证书（口令 douyindl2026）
-└── app/src/main/
-    ├── AndroidManifest.xml      权限 + 分享/链接入口
-    ├── java/com/pcxx/douyindl/
-    │   ├── App.kt               Application，配置 Coil 的 Referer
-    │   ├── MainActivity.kt      界面与流程编排
-    │   ├── LinkParser.kt        链接提取 + 短链重定向
-    │   ├── WebViewParser.kt     ★ 核心：WebView 注入与拦截
-    │   ├── AwemeInfo.kt         detail JSON 解析 + 去水印处理
-    │   ├── Downloader.kt        MediaStore 写入相册
-    │   └── ImageAdapter.kt      九宫格
-    └── res/                     布局、主题、图标
+AGENTS.md            给 AI / 协作者的硬规则（改代码前先读）
+docs/ARCH.md         架构导读：分层、数据流、平台差异
+docs/PITFALLS.md     19 条已踩过的坑，每条带「怎么验证」
+docs/TESTING.md      验证记录（含未验证清单）
+scripts/check.ps1    一条命令：构建 + 产物校验 + 验签 + 版本号
+research/            抓取探针（Playwright / Node），复现结论用
+DouyinDL/            源码（Kotlin 单模块）
+  app/src/main/java/com/pcxx/douyindl/
+    ui/          MainActivity · PostAdapter · MediaAdapter
+    platform/    Platforms（注册表）· douyin/ · xhs/
+    model/       Platform · MediaPost · MediaItem
+    core/        Diag · Http · PageJson · Urls
+    download/    Downloader
+DouyinDL-APK/        交付给手机的安装包
 ```
 
-## 六、重新构建
+## 五、重新构建
 
-本机原本没有 Android 构建环境，已装好并迁到纯英文路径（用户目录含中文会让 AGP 直接拒绝构建）：
+本机工具链固定在纯英文路径（用户目录含中文会让 AGP 拒绝构建，项目里已用
+`android.overridePathCheck=true` 放开）：
 
 ```
 JDK 17      C:\Users\Public\dltc\jdk\jdk-17.0.2
@@ -112,24 +83,31 @@ Gradle 8.7  C:\Users\Public\dltc\gradle\gradle-8.7
 依赖缓存    C:\Users\Public\dltc\gradle-home
 ```
 
-构建命令：
+一条命令（推荐）：
 
-```bash
-cd /c/Users/Public/dltc/DouyinDL
-export JAVA_HOME='C:\Users\Public\dltc\jdk\jdk-17.0.2'
-export ANDROID_HOME='C:\Users\Public\dltc\sdk'
-export GRADLE_USER_HOME='C:\Users\Public\dltc\gradle-home'
-/c/Users/Public/dltc/gradle/gradle-8.7/bin/gradle.bat assembleRelease
+```powershell
+pwsh -File scripts/check.ps1            # 构建 + 校验 + 验签，退出码 0 = 通过
+pwsh -File scripts/check.ps1 -Publish   # 额外复制到 DouyinDL-APK/无水印下载_v<版本>.apk
 ```
 
-产物：`app/build/outputs/apk/release/app-release.apk`
+手敲等价命令（**没有 gradle wrapper**）：
 
-> 修改源码后，把工作区 `DouyinDL/` 同步到 `C:\Users\Public\dltc\DouyinDL` 再构建（纯英文路径）。
+```powershell
+cd DouyinDL
+$env:JAVA_HOME='C:\Users\Public\dltc\jdk\jdk-17.0.2'
+$env:ANDROID_HOME='C:\Users\Public\dltc\sdk'
+$env:GRADLE_USER_HOME='C:\Users\Public\dltc\gradle-home'
+C:\Users\Public\dltc\gradle\gradle-8.7\bin\gradle.bat assembleRelease
+```
 
-## 七、已知限制
+产物：`DouyinDL/app/build/outputs/apk/release/app-release.apk`
 
-1. **图文链路已真机实测通过**（2026-11-29 所有者确认：无水印、可正常保存）：图文与视频走同一个 detail 接口、同一套 hook，仅字段不同（`images` 数组），解析代码兼容 `url_list` / `download_url_list` / `image_list` 多种字段。若日后图文解析异常，请反馈具体链接。
-2. **依赖抖音网页端**：抖音调整 detail 接口或加强风控时可能需要更新 hook。切换 `www.douyin.com/note/{id}` 的兜底逻辑已内置。
-3. **首次解析稍慢**：要等 WebView 加载完 PC 页面（约 3-8 秒），页面 1dp 高度隐藏，不打扰操作。
-4. **需要网络**：解析和下载都走网络，无离线能力。
-5. 仅限个人学习与备份公开内容使用，请勿用于商业用途或传播他人作品。
+## 六、已知限制
+
+1. **小红书视频 / 实况照片未实测**：字段按公开结构实现（`video.media.stream.h264[].masterUrl`、
+   `originVideoKey`、`livePhoto`），项目里还没有样本。给一条视频分享链接即可收口。
+2. **依赖平台网页端**：抖音改 detail 接口或加强风控、小红书改页面结构时，需要更新对应的
+   `platform/{douyin,xhs}` 解析代码。
+3. **抖音首次解析稍慢**（3–8 秒）；小红书约 1 秒。
+4. **人类检测**：抖音偶尔弹安全验证，会自动展开网页并延长等待到 3 分钟；验证一次后 cookie 落盘。
+5. 需要网络，无离线能力；仅限个人学习与备份公开内容，请勿用于商业用途或传播他人作品。

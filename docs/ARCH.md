@@ -1,59 +1,94 @@
 # 架构导读
 
 > 目标：先知道该改哪个文件，再动手。行号会漂，看类名和函数名。
+>
+> v1.3.0 起是多平台结构：**UI / 平台 / 下载**三层解耦，加新平台只动 `platform/` 与 `Platforms` 注册表。
 
-## 数据流（一条链接的一生）
+## 分层
 
 ```
-分享文案 ──LinkParser.resolveAwemeId──> aweme_id
-   │
-   ▼
-WebViewParser.parse(awemeId)
-   ├─ 加载 https://www.douyin.com/video/{id}（PC UA）
-   ├─ addDocumentStartJavaScript(HOOK_JS)：劫持 XHR / fetch
-   ├─ 抖音页面自己算 a_bogus，请求 /aweme/v1/web/aweme/detail/
-   ├─ hook 捕获响应 → DYBridge.onData()（主） / console.log('DYHOOK::')（兜底）
-   ├─ 拿不到就退到 /note/{id}（图文）
-   └─ 超时 / 识别到验证页 → onNeedVerify 回调，把 WebView 露出来给用户过滑块
-   │
-   ▼
-AwemeInfo.parse(json) ──> AwemeInfo(images[], videoUrl, ...)
-   │
-   ▼
-MainActivity.render() ──> ImageAdapter（Coil 预览，带 Referer）
-   │
-   ▼
-Downloader.download() ──> MediaStore（Android 10+）/ 公共目录 + MediaScanner（≤9）
+ui/           界面与流程编排（不认识任何平台细节）
+  MainActivity      文本进 → Platforms → 逐条解析 → 列表 → 下载
+  PostAdapter       一条作品一张卡片
+  MediaAdapter      卡片内九宫格（保存中 / 已保存状态）
+
+platform/     平台接入层
+  LinkResolver      接口：文本里有没有我的链接 + 短链跟随成 pageUrl
+  PostParser        接口：ResolvedLink → MediaPost
+  ParseEnv          宿主能力：WebView 容器 / 需要人工验证回调 / 进度回调
+  Platforms         注册表 + resolveAll()（多链接、混合平台、去重）+ parseAll()
+  douyin/           DouyinLinkResolver · DouyinWebParser（注入 hook）· DouyinDetail（JSON→模型）
+  xhs/              XhsLinkResolver · XhsHtmlParser（纯 HTTP + WebView 兜底）· XhsNote（JSON→模型）
+
+model/        平台无关模型
+  Platform          枚举：id / label / album（相册子目录）/ referer
+  MediaItem         kind(IMAGE|VIDEO) + url + candidates + 尺寸
+  MediaPost         platform + id + 标题 / 作者 / cover + items + rawJson
+
+core/         基础设施
+  Diag              三路日志（logcat / 环形缓冲 / 界面回调），阶段名大写
+  Http              UA 常量（PC / mobile，**按平台取**）+ page / media 两个 OkHttp 客户端
+  PageJson          从 HTML 抠 `window.__INITIAL_STATE__`（括号配对 + 字符串状态机）
+  Urls              从分享文案抠 URL
+
+download/
+  Downloader        候选地址按序重试 + Content-Type 定扩展名 + 写 MediaStore（<album> 子目录）
+
+App.kt        Coil ImageLoader：按 host 注入平台 Referer
 ```
 
-## 文件职责
+## 数据流
 
-| 文件 | 管什么 | 什么时候改 |
+```
+分享文案 ──Platforms.resolveAll──> List<ResolvedLink>(platform, id, pageUrl)
+   │
+   ▼
+Platforms.parseAll 逐条：
+   ├─ 抖音  DouyinWebParser：WebView(PC UA) 加载 /video/{id}
+   │        → document-start 注入 HOOK_JS 劫持 XHR/fetch
+   │        → 抖音自己算 a_bogus 发 detail 请求 → 捕获响应 → DouyinDetail.parse
+   │        → 失败退 /note/{id}；验证页/8 秒无数据则展开网页，超时 30s→180s
+   └─ 小红书 XhsHtmlParser：OkHttp(移动 UA) GET pageUrl（含 xsec_token）
+            → PageJson.extractInitialState → XhsNote.parseState
+            → 失败再用 WebView(移动 UA) 读 window.__INITIAL_STATE__ 兜底
+   │
+   ▼
+MediaPost ──> PostAdapter / MediaAdapter（Coil 预览，带 Referer）
+   │
+   ▼
+Downloader ──> MediaStore：Pictures|Movies/<Platform.album>
+```
+
+## 平台差异（决定了为什么不能共用一条链路）
+
+| | 抖音 | 小红书 |
 |---|---|---|
-| `WebViewParser.kt` | ★ 核心。注入脚本 `HOOK_JS`、`PROBE_JS`、验证页识别 `VERIFY_KEYWORDS`、三档超时（30s / 8s 露出 / 180s）、双注入通道、双回传通道 | 抖音改接口路径、加风控、要抓别的请求 |
-| `AwemeInfo.kt` | detail JSON → 模型。`parse()` 兼容 `aweme_detail` / `aweme_details[0]`；`pickClean()` 挑不带 `watermark=1` 的变体；`cleanImageUrl()` 故意什么都不做 | 水印 / 字段结构变化（先抓 `research/detail_sample.json` 对照） |
-| `LinkParser.kt` | 正则抠 URL、短链 302 跟随、多种 id 模式（`/video/`、`/note/`、`modal_id`、`aweme_id`） | 抖音换分享链接格式 |
-| `MainActivity.kt` | 流程编排、剪贴板 / `ACTION_SEND` / `ACTION_VIEW` 入口、诊断面板渲染、`ensureStorage` 权限 | 交互流程、状态文案 |
-| `ImageAdapter.kt` | 九宫格，含「保存中 / 已保存」角标 | 预览卡片样式 |
-| `Downloader.kt` | OkHttp 下载 + Referer，写 MediaStore 或公共目录，`ALBUM = "抖音下载"` | 保存路径 / 命名 / 格式 |
-| `App.kt` | Coil `ImageLoaderFactory`，统一加 `Referer` + PC UA | 预览图 403 |
-| `Diag.kt` | 全局日志：logcat（TAG `DYDL`）+ 8000 字符环形缓冲 + 界面 sink | 想加诊断阶段时（记得用大写阶段名） |
+| 数据来源 | WebView 注入 hook，抓页面自己发的签名请求 | 页面 HTML 内嵌 `window.__INITIAL_STATE__`，纯 HTTP |
+| UA | **PC**（移动 UA 拿不到 detail） | **移动端**（PC UA → 302 /login） |
+| 鉴权 | cookie + `a_bogus` 签名 | 分享链接里的 `xsec_token`（缺了就 404/sec） |
+| 耗时 | 3–8 秒 | ~1 秒 |
+| 图片原图 | `url_list` 里的地址，参数原样保留 | `https://sns-img-bd.xhscdn.com/{fileId}` 重新拼 |
+| 视频 | `play_addr` 系，`download_addr` 带水印 | `media.stream.h264[].masterUrl`（未实测） |
+| 人工验证 | 有（滑块），需展开网页 | 目前未见 |
 
-资源：`res/layout/activity_main.xml`（含隐藏的 `webHost`、`tvVerifyTip`、诊断区）、`res/values/strings.xml`（**所有**用户可见文案）。
+## 关键设计取舍
 
-## 关键设计取舍（为什么是现在这样）
+1. **平台无关模型先行**：`MediaPost/MediaItem` 不含任何平台字段名，平台私有解析留在 `platform/<name>/` 的 JSON 映射文件里。
+2. **两种解析引擎并存**：接口只有 `PostParser.parse()`，抖音用 WebView、小红书用 HTTP，UI 不关心。
+3. **`ParseEnv` 而不是构造函数注入**：WebView 容器随界面生命周期变化，按次传入比持有更安全。
+4. **候选地址列表**：`MediaItem.candidates` 让下载器自动重试（小红书 bd → qc → 页面 URL），比"多写几个 if"稳。
+5. **原始数据入库到模型**：`MediaPost.rawJson` 供诊断面板「复制原始数据」，排查字段结构不用再改代码。
 
-1. **不自己造签名**：`a_bogus` 与 UA / webid / verifyFp / cookie 强绑定，复制 URL 重放返回 200 空体。让页面自己算，我们只旁观。
-2. **document-start 注入**：必须早于页面任何脚本；`androidx.webkit` 的 `addDocumentStartJavaScript` 等价于 Playwright 的 `addInitScript`。
-3. **不改写主文档 HTML**：合成 `WebResourceResponse` 会丢掉 `Set-Cookie` 等响应头 → 页面拿不到风控 cookie → 签不出有效签名。只在 `WebViewFeature.isFeatureSupported` 为 false 时才退化走这条路（`docStartSupported`）。
-4. **双通道回传**：`DYBridge.onData()` 优先，`console.log('DYHOOK::')` 兜底；两条都断才判定失败。
-5. **验证页自动露出**：识别到 `VERIFY_KEYWORDS` 或 8 秒无数据 → 展开 WebView + 黄条提示 + 等待延长到 180 秒；`CookieManager.flush()` 让验证长期有效。
-6. **日志先于调试器**：没有单测、没有调试器可用，所以每个阶段都 `Diag.log`，靠 logcat 复现。
+## 加新平台
+
+见 `AGENTS.md`「加一个新平台（标准动作）」。一句话：加枚举 + 两个类 + 注册表两行 + manifest 域名，UI 不动。
 
 ## 入口速查
 
-- 想换解析目标页面 → `WebViewParser.parse()`
-- 想改抓取的接口 → `HOOK_JS` 里的 `isDetail()`
-- 想改超时 / 重试 → `PER_LOAD_TIMEOUT_MS`、`REVEAL_AFTER_MS`、`VERIFY_TIMEOUT_MS`
-- 想去水印规则 → `AwemeInfo.parseDetail()` 里的 `play_addr` / `pickClean` 两段
-- 想改保存位置 → `Downloader.ALBUM` 与 `saveViaMediaStore()`
+- 抖音换解析页面 / 超时 → `platform/douyin/DouyinWebParser.kt`
+- 抖音去水印规则 → `platform/douyin/DouyinDetail.kt`
+- 小红书取图 / 取视频 → `platform/xhs/XhsNote.kt`
+- 小红书 HTTP 与兜底 → `platform/xhs/XhsHtmlParser.kt`
+- 平台分派 / 多链接 → `platform/Platforms.kt`
+- 保存位置 / 命名 / 扩展名 → `download/Downloader.kt`
+- 界面 → `ui/MainActivity.kt`、`ui/PostAdapter.kt`、`ui/MediaAdapter.kt`
