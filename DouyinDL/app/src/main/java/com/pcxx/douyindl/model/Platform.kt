@@ -18,7 +18,8 @@ enum class Platform(
     val referer: String,
 ) {
     DOUYIN("douyin", "抖音", "抖音下载", "https://www.douyin.com/"),
-    XHS("xhs", "小红书", "小红书下载", "https://www.xiaohongshu.com/");
+    XHS("xhs", "小红书", "小红书下载", "https://www.xiaohongshu.com/"),
+    WECHAT("wechat", "公众号", "公众号下载", "https://mp.weixin.qq.com/");
 
     companion object {
         fun ofId(id: String): Platform? = entries.firstOrNull { it.id == id }

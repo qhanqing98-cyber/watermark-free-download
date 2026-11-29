@@ -147,3 +147,53 @@ Git Bash 风格路径在切到别的目录后被 Java 解析成 `\d\桌面\...`�
   `consumer.originVideoKey` 作为候选，`imageList[].livePhoto + stream.h264[0].masterUrl` 取动态部分。
   ⚠️ 但**没有留样本**：这两条链路的原始 JSON 未入库，日后失效要重新抓，别指望历史样本。
 - 怎么验证：`node research/xhs_fetch.js <分享链接>` 打印 `hasVideo`、`video` 结构与 `livePhoto`。
+
+---
+
+## 20. 公众号：不带 UA 会被判「环境异常」（实测，2026-11）
+
+同一条 `https://mp.weixin.qq.com/s/…`：
+
+| UA | 结果 |
+|---|---|
+| Windows Chrome | 200，4.0MB HTML，`id="js_content"` 存在，24 张图 |
+| Android Chrome | 200，同 |
+| 微信内置 UA（MicroMessenger/8.0.47） | 200，同 |
+| **不带 UA**（fetch 默认） | 200 但只有 18KB，**没有 js_content**，页面是「环境异常」提示 |
+
+也就是说：公众号**不需要 cookie、不需要签名、不需要跟随短链**，但必须带一个像样的 UA。
+代码里统一用 `Http.UA_MOBILE`。
+
+- 怎么验证：`node research/wx_probe1.js`，四种 UA 各打印 `js_content` 是否存在与 `verify` 标记。
+
+## 21. 公众号：图片在 `data-src`，原图要把路径段 `/640` 换成 `/0`（实测）
+
+正文 `<img>` 长这样：
+
+```html
+<img data-src="https://mmbiz.qpic.cn/sz_mmbiz_jpg/xxx/640?wx_fmt=jpeg"
+     data-ratio="1.4898148" data-w="1080" class="rich_pages wxw-img">
+```
+
+- `src` 是懒加载占位，**真地址只在 `data-src`**（正文里 24 张图全是 data-src，无 src）
+- 地址末尾的 `/640` 是尺寸档位：
+  | 做法 | 结果（同一张图） |
+  |---|---|
+  | 原样 `/640?wx_fmt=jpeg` | 1080×811，120KB |
+  | **`/640` → `/0`** | **1280×961，158KB**（更大更清晰） |
+  | 去掉 query | 同 `/640` |
+- 批量实测：24/24 都能用 `/0` 取到，22/24 尺寸变大，合计 5.53MB
+- 图片下载**不需要 Referer**
+- 正文边界：从 `id="js_content"` 到 `rich_media_area_extra`。**别在整个页面里捞 `<img>`**——
+  整页 34 个 img，正文只有 24 个，其余是二维码 / 头像；还要跳过非 `qpic.cn` 域名的表情小图
+- `data-w` × `data-ratio` 可以算出原图高度，用来给下载器兜底
+
+- 怎么验证：`node research/wx_probe_img.js`（变体对比）、`node research/wx_probe_batch.js`（24 张批量）、
+  `node research/wx_verify_kotlin_logic.js`（复刻 Kotlin 逻辑跑同一份 HTML）
+- 代码位置：`platform/wechat/WechatArticle.kt` 的 `toOriginal()` 与 `IMG_TAG` 循环
+
+## 22. 公众号：视频暂不支持（未实现，不是推断的「已支持」）
+
+公众号文章里的视频是 `mpvideo` / `v.qq.com` iframe（腾讯视频托管），需要另外一套解析与下载通道；
+本次测试文章是纯图文（正文 `<iframe>` 数量 0）。**当前代码只处理图文，遇到视频文章只会拿到图片。**
+要支持的话，先拿一条带视频的文章链接用探针把 iframe 结构打出来，再动手。

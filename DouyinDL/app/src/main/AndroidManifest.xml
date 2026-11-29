@@ -52,6 +52,9 @@
                 <data android:scheme="https" android:host="www.xiaohongshu.com" />
                 <data android:scheme="https" android:host="xhslink.com" />
                 <data android:scheme="https" android:host="xhslink.cn" />
+                <!-- 微信公众号文章 -->
+                <data android:scheme="https" android:host="mp.weixin.qq.com" />
+                <data android:scheme="http" android:host="mp.weixin.qq.com" />
             </intent-filter>
         </activity>
     </application>

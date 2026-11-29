@@ -124,3 +124,31 @@
 - ⚠️ 实况照片当前实现是「图片 + 动态部分地址」，导出的动态部分未单独验证能否在相册里按实况播放
 - ⚠️ Android 9 及以下的 `saveViaFile` 路径仍未在设备上跑过
 - ⚠️ 抖音图文的 `url_list` 结论沿用 2026-11-29 早先的真机确认，本轮未重复验证
+
+---
+
+## v1.4.0 新增微信公众号 · 2026-11-29 · lead
+
+改动：新增平台 `Platform.WECHAT` 与 `platform/wechat/`（`WechatLinkResolver` · `WechatParser` · `WechatArticle`），
+新增 `core/Html.kt`（解实体 / 取属性，未新增第三方依赖）；注册表 + manifest 域名 + 剪贴板自动识别加公众号。
+`versionCode 4 → 5`，`versionName 1.3.0 → 1.4.0`。
+
+脚本验证：
+- `pwsh -File scripts/check.ps1` 退出码 0 —— `BUILD SUCCESSFUL in 58s`，`apksigner` 验签通过、`versionCode=5 versionName=1.4.0`
+- `check.ps1 -NoBuild -Publish` 退出码 0 → `DouyinDL-APK/无水印下载_v1.4.0.apk`（5,674,886 B）
+- **算法等价验证**：`research/wx_verify_kotlin_logic.js` 逐行复刻 Kotlin 的 `Html.decode` / `Html.attr` /
+  `WechatArticle.parse`，喂测试文章的真实 HTML（4.0MB）：标题「二次元插画作品分享 Vol.164」、
+  公众号「ACG榜单日推」、正文 24 张图、全部转成 `/0` 原图地址、扩展名提示正确（png/jpg）
+- **网络行为实测**（Node 探针）：
+  - UA 矩阵：PC / Android / 微信内置 UA 都能拿到 `js_content`；**不带 UA → 18KB「环境异常」页，无 js_content**
+  - 图片变体：`/640` 1080×811/120KB → `/0` 1280×961/158KB；24/24 可取，22/24 尺寸变大，合计 5.53MB；不需要 Referer
+  - 该文章正文无 `<iframe>` / `mpvideo` 元素（纯图文）
+
+真机验证：**未做**（本轮无设备）。
+
+未验证：
+- ⚠️ 公众号链路在真机 App 内的结果（Kotlin 侧等价验证 ≠ 真机通过）
+- ⚠️ 公众号文章里的**视频不支持**（腾讯视频 iframe，未实现）
+- ⚠️ 长链接形态 `mp.weixin.qq.com/s?__biz=…&sn=…` 未实测（只测了 `/s/{token}` 短链形态）
+- ⚠️ 需要「关注才能看」/ 需要登录的文章没测（预期失败，代码会打 `PARSE` 日志）
+- ⚠️ 4MB 量级 HTML 在低端机上的解析耗时未测

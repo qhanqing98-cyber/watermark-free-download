@@ -1,9 +1,9 @@
 # 无水印下载 · Android App
 
-把**抖音 / 小红书**里的图文、视频无水印内容存到手机相册。复制分享链接 → 打开 App → 解析 → 保存，全程不需要电脑。
+把**抖音 / 小红书 / 微信公众号**里的图文、视频无水印内容存到手机相册。复制分享链接 → 打开 App → 解析 → 保存，全程不需要电脑。
 
 - 包名 `com.pcxx.douyindl`（沿用旧名，可覆盖安装旧版）
-- 当前版本 **v1.3.0**（多平台重构）；安装包：`DouyinDL-APK/无水印下载_v1.3.0.apk`
+- 当前版本 **v1.4.0**（新增公众号）；安装包：`DouyinDL-APK/无水印下载_v1.4.0.apk`
 
 ---
 
@@ -24,6 +24,7 @@
 |---|---|---|
 | 抖音 | `Pictures/抖音下载` | `Movies/抖音下载` |
 | 小红书 | `Pictures/小红书下载` | `Movies/小红书下载` |
+| 公众号 | `Pictures/公众号下载` | — |
 
 ## 二、支持情况
 
@@ -31,6 +32,7 @@
 |---|---|---|---|
 | 抖音 | ✅ | ✅ | — |
 | 小红书 | ✅ 真机实测通过 | ✅ 真机实测通过 | ✅ 真机实测通过 |
+| 微信公众号 | ✅（单篇最多 24 张原图已验证） | ❌ 暂不支持 | — |
 
 解析出来的内容：标题、正文、作者昵称、头像、封面、全部原图 / 无水印视频直链。
 
@@ -50,6 +52,14 @@ WebView 以 PC UA 加载 `www.douyin.com/video/{id}` → document-start 注入 h
 原图地址用 `https://sns-img-bd.xhscdn.com/{fileId}` 重新拼，比页面里的 `!h5_1080jpg` 压缩版大 3 倍。
 不成功时再用 WebView 读 `__INITIAL_STATE__` 兜底。
 
+**微信公众号：纯 HTTP（最省事的一条）**
+
+文章页是服务端渲染好的 HTML：标题在 `var msg_title`、公众号名在 `var nickname`、
+正文在 `<div id="js_content">`，图片真地址在 `data-src`（`src` 只是懒加载占位）。
+把图片 URL 末尾的尺寸段 `/640` 换成 `/0` 就是原图（1080→1280 宽）。
+唯一前提是**必须带一个正常 UA**，不带会被判「环境异常」。
+文章里的视频是腾讯视频 iframe，**当前不支持**。
+
 设计细节、平台差异对照表、加新平台的标准动作见 `docs/ARCH.md`；踩过的坑见 `docs/PITFALLS.md`。
 
 ## 四、项目结构
@@ -64,9 +74,9 @@ research/            抓取探针（Playwright / Node），复现结论用
 DouyinDL/            源码（Kotlin 单模块）
   app/src/main/java/com/pcxx/douyindl/
     ui/          MainActivity · PostAdapter · MediaAdapter
-    platform/    Platforms（注册表）· douyin/ · xhs/
+    platform/    Platforms（注册表）· douyin/ · xhs/ · wechat/
     model/       Platform · MediaPost · MediaItem
-    core/        Diag · Http · PageJson · Urls
+    core/        Diag · Http · PageJson · Html · Urls
     download/    Downloader
 DouyinDL-APK/        交付给手机的安装包
 ```
@@ -104,9 +114,10 @@ C:\Users\Public\dltc\gradle\gradle-8.7\bin\gradle.bat assembleRelease
 
 ## 六、已知限制
 
-1. **依赖平台网页端**：抖音改 detail 接口或加强风控、小红书改页面结构时，需要更新对应的
-   `platform/{douyin,xhs}` 解析代码。
-2. **抖音首次解析稍慢**（3–8 秒）；小红书约 1 秒。
-3. **人类检测**：抖音偶尔弹安全验证，会自动展开网页并延长等待到 3 分钟；验证一次后 cookie 落盘。
-4. **小红书实况照片**：导出的是「静态图 + 动态部分地址」，动态部分能否在相册里按实况播放未单独验证。
-5. 需要网络，无离线能力；仅限个人学习与备份公开内容，请勿用于商业用途或传播他人作品。
+1. **公众号文章里的视频不支持**：那是腾讯视频 iframe，需要另一套解析通道；图文部分正常。
+2. **依赖平台网页端**：抖音改 detail 接口或加强风控、小红书改页面结构、公众号改模板时，需要更新对应的
+   `platform/{douyin,xhs,wechat}` 解析代码。
+3. **抖音首次解析稍慢**（3–8 秒）；小红书约 1 秒；公众号文章 HTML 有 4MB 量级，首次稍久。
+4. **人类检测**：抖音偶尔弹安全验证，会自动展开网页并延长等待到 3 分钟；验证一次后 cookie 落盘。
+5. **小红书实况照片**：导出的是「静态图 + 动态部分地址」，动态部分能否在相册里按实况播放未单独验证。
+6. 需要网络，无离线能力；仅限个人学习与备份公开内容，请勿用于商业用途或传播他人作品。

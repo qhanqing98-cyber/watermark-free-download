@@ -1,8 +1,8 @@
 <resources>
     <string name="app_name">无水印下载</string>
-    <string name="app_subtitle">抖音 · 小红书 图文 / 视频 无水印解析</string>
+    <string name="app_subtitle">抖音 · 小红书 · 公众号 无水印解析</string>
 
-    <string name="hint_input">粘贴抖音 / 小红书分享链接或分享文案，可一次粘贴多条</string>
+    <string name="hint_input">粘贴抖音 / 小红书 / 公众号的分享链接或文案，可一次粘贴多条</string>
     <string name="btn_paste">读剪贴板</string>
     <string name="btn_parse">开始解析</string>
 

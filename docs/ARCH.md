@@ -19,6 +19,7 @@ platform/     平台接入层
   Platforms         注册表 + resolveAll()（多链接、混合平台、去重）+ parseAll()
   douyin/           DouyinLinkResolver · DouyinWebParser（注入 hook）· DouyinDetail（JSON→模型）
   xhs/              XhsLinkResolver · XhsHtmlParser（纯 HTTP + WebView 兜底）· XhsNote（JSON→模型）
+  wechat/           WechatLinkResolver · WechatParser（纯 HTTP）· WechatArticle（HTML→模型）
 
 model/        平台无关模型
   Platform          枚举：id / label / album（相册子目录）/ referer
@@ -29,6 +30,7 @@ core/         基础设施
   Diag              三路日志（logcat / 环形缓冲 / 界面回调），阶段名大写
   Http              UA 常量（PC / mobile，**按平台取**）+ page / media 两个 OkHttp 客户端
   PageJson          从 HTML 抠 `window.__INITIAL_STATE__`（括号配对 + 字符串状态机）
+  Html              极简 HTML 工具：解实体 / 取属性（不引第三方解析库）
   Urls              从分享文案抠 URL
 
 download/
@@ -51,6 +53,9 @@ Platforms.parseAll 逐条：
    └─ 小红书 XhsHtmlParser：OkHttp(移动 UA) GET pageUrl（含 xsec_token）
             → PageJson.extractInitialState → XhsNote.parseState
             → 失败再用 WebView(移动 UA) 读 window.__INITIAL_STATE__ 兜底
+   └─ 公众号 WechatParser：OkHttp(移动 UA) GET 文章页
+            → 抠 js_content 区块 → 逐个 <img> 取 data-src → /640 换 /0 得原图
+            → WechatArticle.parse（无 WebView、无 cookie、无签名）
    │
    ▼
 MediaPost ──> PostAdapter / MediaAdapter（Coil 预览，带 Referer）
@@ -61,15 +66,15 @@ Downloader ──> MediaStore：Pictures|Movies/<Platform.album>
 
 ## 平台差异（决定了为什么不能共用一条链路）
 
-| | 抖音 | 小红书 |
-|---|---|---|
-| 数据来源 | WebView 注入 hook，抓页面自己发的签名请求 | 页面 HTML 内嵌 `window.__INITIAL_STATE__`，纯 HTTP |
-| UA | **PC**（移动 UA 拿不到 detail） | **移动端**（PC UA → 302 /login） |
-| 鉴权 | cookie + `a_bogus` 签名 | 分享链接里的 `xsec_token`（缺了就 404/sec） |
-| 耗时 | 3–8 秒 | ~1 秒 |
-| 图片原图 | `url_list` 里的地址，参数原样保留 | `https://sns-img-bd.xhscdn.com/{fileId}` 重新拼 |
-| 视频 | `play_addr` 系，`download_addr` 带水印 | `media.stream.h264[].masterUrl`（未实测） |
-| 人工验证 | 有（滑块），需展开网页 | 目前未见 |
+| | 抖音 | 小红书 | 公众号 |
+|---|---|---|---|
+| 数据来源 | WebView 注入 hook，抓页面自己发的签名请求 | 页面 HTML 内嵌 `window.__INITIAL_STATE__`，纯 HTTP | 服务端渲染 HTML，正文 `#js_content` 里的 `data-src` |
+| UA | **PC**（移动 UA 拿不到 detail） | **移动端**（PC UA → 302 /login） | **任意正常 UA**（不带 → 「环境异常」） |
+| 鉴权 | cookie + `a_bogus` 签名 | 分享链接里的 `xsec_token`（缺了就 404/sec） | 无 |
+| 耗时 | 3–8 秒 | ~1 秒 | ~1 秒（HTML 4MB 量级） |
+| 图片原图 | `url_list` 里的地址，参数原样保留 | `https://sns-img-bd.xhscdn.com/{fileId}` 重新拼 | 路径段 `/640` 换 `/0` |
+| 视频 | `play_addr` 系，`download_addr` 带水印 | `media.stream.h264[].masterUrl`（已实测） | ❌ 不支持（腾讯视频 iframe） |
+| 人工验证 | 有（滑块），需展开网页 | 目前未见 | 无 |
 
 ## 关键设计取舍
 
@@ -89,6 +94,7 @@ Downloader ──> MediaStore：Pictures|Movies/<Platform.album>
 - 抖音去水印规则 → `platform/douyin/DouyinDetail.kt`
 - 小红书取图 / 取视频 → `platform/xhs/XhsNote.kt`
 - 小红书 HTTP 与兜底 → `platform/xhs/XhsHtmlParser.kt`
+- 公众号取标题 / 图片 / 原图地址 → `platform/wechat/WechatArticle.kt`
 - 平台分派 / 多链接 → `platform/Platforms.kt`
 - 保存位置 / 命名 / 扩展名 → `download/Downloader.kt`
 - 界面 → `ui/MainActivity.kt`、`ui/PostAdapter.kt`、`ui/MediaAdapter.kt`
