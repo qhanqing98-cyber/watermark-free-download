@@ -197,3 +197,55 @@ Git Bash 风格路径在切到别的目录后被 Java 解析成 `\d\桌面\...`�
 公众号文章里的视频是 `mpvideo` / `v.qq.com` iframe（腾讯视频托管），需要另外一套解析与下载通道；
 本次测试文章是纯图文（正文 `<iframe>` 数量 0）。**当前代码只处理图文，遇到视频文章只会拿到图片。**
 要支持的话，先拿一条带视频的文章链接用探针把 iframe 结构打出来，再动手。
+
+## 23. 公众号有两种页面形态：图文文章 vs 图片消息（图集），后者有三份图片地址（实测，2026-11）
+
+只看 `id="js_content"` 会把「图片消息」当成坏页面直接判失败（v1.4.0 的真实 bug）。
+
+| 形态 | 判定 | 数据在哪 |
+|---|---|---|
+| 图文文章 | 有 `id="js_content"` | 正文 `<img data-src>`，原图 = `/640` → `/0` |
+| **图片消息（图集）** | **没有** `js_content`，但有 `picture_page_info_list: [` | JS 对象字面量数组（`width: '2560' * 1`，键不带引号，**不是 JSON**） |
+
+图集里每张图有 **三份** 地址，抽帧看图实测：
+
+| 字段 | 实测（同一条目） | 结论 |
+|---|---|---|
+| `cdn_url` | 2560×5540 / 1.17MB | 展示图，无水印，但比原图小 35% |
+| **`original_info.cdn_url`** | **3463×7495 / 1.66MB** | ✅ 原图，**无水印**（需 `show_original: true`） |
+| `watermark_info.cdn_url` | 2560×5540 / 1.16MB | ❌ 右下角「公众号·木砚心」，**禁用** |
+
+其他要点：
+- 图集页标题只能从 `<meta property="og:title">` 取（没有 `var msg_title`）；公众号名在 `nick_name: '…'`，头像在 `round_head_img`
+- 图集原图地址里有 JS 转义 + HTML 实体：`\x26amp;`，要还原成 `&` 才能下载
+- 图集也有 `is_qr_code: '1'` 的二维码图，必须跳过
+- 批量实测 4/4 原图可取（1.66 / 2.21 / 12.79 / 11.61 MB）
+
+- 怎么验证：`node research/wx_probe_fail.js`（形态判定 + 变量探针）、
+  `node research/wx_probe_album.js`（三份地址下载比对）、`node research/wx_verify_album_logic.js`（复刻 Kotlin 逻辑跑两种形态）
+- 代码位置：`platform/wechat/WechatArticle.kt` 的 `parseContentImages()` / `parseAlbumImages()`
+
+## 24. 公众号「图片消息」的正文条数被 `slice(0, 20)` 截断过（注意）
+
+页面里既有 `cgiDataNew.picture_page_info_list`（完整）也有 `window.picture_page_info_list = (…).slice(0, 20)`
+（展示用，最多 20 条）。解析要取**前者**（源码里第一次出现的 `picture_page_info_list: [`），
+否则超过 20 张的图集会少图。当前实现取第一次出现的位置，符合要求。
+
+## 25. Android 9+ 禁明文流量：`network_security_config` 会盖掉 manifest 的 `usesCleartextTraffic`（实测）
+
+本项目 `res/xml/network_security_config.xml` 的 base-config 是 `cleartextTrafficPermitted="false"`，
+**它比 manifest 里的 `android:usesCleartextTraffic="true"` 优先级更高**，所以 http 地址在真机上会被直接拦掉
+（OkHttp 报 `CLEARTEXT communication to … not permitted`）。
+
+踩到的具体地方：
+- 公众号图集原图：`http://320.wxapp.tc.qq.com/320/20304/stodownload?…`（**http**）
+- 公众号头像 `round_head_img`、小红书 `imageList[].url`（都是 http）
+
+处理：统一用 `core/Urls.kt` 的 `preferHttps()` 把 http 升级成 https。
+实测这些域名都支持 https（同一 URL 改协议后 200、内容一致：公众号原图 1.66MB image/jpg、头像 image/png）。
+
+- 怎么验证：`node research/wx_probe_https.js`（同一地址 http / https 各下载一次比状态码与大小）
+- 代码位置：`Urls.preferHttps`、`WechatArticle.https()`、`Downloader.download()` 的 attempts 升级
+
+> 顺带说明为什么不能在 Node 探针阶段发现：Node 的 fetch 不执行 Android 的明文策略，
+> 只有真机 / 模拟器才会拦。所以「探针通过」不能替代真机验证——这条就是例子。

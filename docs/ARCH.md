@@ -53,8 +53,9 @@ Platforms.parseAll 逐条：
    └─ 小红书 XhsHtmlParser：OkHttp(移动 UA) GET pageUrl（含 xsec_token）
             → PageJson.extractInitialState → XhsNote.parseState
             → 失败再用 WebView(移动 UA) 读 window.__INITIAL_STATE__ 兜底
-   └─ 公众号 WechatParser：OkHttp(移动 UA) GET 文章页
-            → 抠 js_content 区块 → 逐个 <img> 取 data-src → /640 换 /0 得原图
+   └─ 公众号 WechatParser：OkHttp(移动 UA) GET 文章页，按页面形态二选一
+            A 图文文章：抠 js_content 区块 → <img> 的 data-src → /640 换 /0
+            B 图片消息：抠 picture_page_info_list 数组 → 每项取 original_info 原图（弃 watermark_info）
             → WechatArticle.parse（无 WebView、无 cookie、无签名）
    │
    ▼
@@ -68,11 +69,11 @@ Downloader ──> MediaStore：Pictures|Movies/<Platform.album>
 
 | | 抖音 | 小红书 | 公众号 |
 |---|---|---|---|
-| 数据来源 | WebView 注入 hook，抓页面自己发的签名请求 | 页面 HTML 内嵌 `window.__INITIAL_STATE__`，纯 HTTP | 服务端渲染 HTML，正文 `#js_content` 里的 `data-src` |
+| 数据来源 | WebView 注入 hook，抓页面自己发的签名请求 | 页面 HTML 内嵌 `window.__INITIAL_STATE__`，纯 HTTP | 服务端渲染 HTML：图文取 `#js_content`，图集取 `picture_page_info_list` |
 | UA | **PC**（移动 UA 拿不到 detail） | **移动端**（PC UA → 302 /login） | **任意正常 UA**（不带 → 「环境异常」） |
 | 鉴权 | cookie + `a_bogus` 签名 | 分享链接里的 `xsec_token`（缺了就 404/sec） | 无 |
 | 耗时 | 3–8 秒 | ~1 秒 | ~1 秒（HTML 4MB 量级） |
-| 图片原图 | `url_list` 里的地址，参数原样保留 | `https://sns-img-bd.xhscdn.com/{fileId}` 重新拼 | 路径段 `/640` 换 `/0` |
+| 图片原图 | `url_list` 里的地址，参数原样保留 | `https://sns-img-bd.xhscdn.com/{fileId}` 重新拼 | 图文：`/640` → `/0`；图集：`original_info.cdn_url` |
 | 视频 | `play_addr` 系，`download_addr` 带水印 | `media.stream.h264[].masterUrl`（已实测） | ❌ 不支持（腾讯视频 iframe） |
 | 人工验证 | 有（滑块），需展开网页 | 目前未见 | 无 |
 

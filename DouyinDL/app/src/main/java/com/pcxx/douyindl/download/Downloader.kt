@@ -8,6 +8,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import com.pcxx.douyindl.core.Diag
 import com.pcxx.douyindl.core.Http
+import com.pcxx.douyindl.core.Urls
 import com.pcxx.douyindl.model.MediaItem
 import com.pcxx.douyindl.model.MediaKind
 import com.pcxx.douyindl.model.Platform
@@ -35,7 +36,8 @@ class Downloader(private val context: Context) {
         platform: Platform,
         baseName: String,
     ): Boolean = withContext(Dispatchers.IO) {
-        val attempts = item.attempts
+        // http 一律升级成 https：App 禁用了明文流量，http 地址在 Android 9+ 会被直接拦掉
+        val attempts = item.attempts.map { Urls.preferHttps(it) }.distinct()
         if (attempts.isEmpty()) return@withContext false
 
         for ((i, url) in attempts.withIndex()) {

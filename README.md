@@ -32,7 +32,7 @@
 |---|---|---|---|
 | 抖音 | ✅ | ✅ | — |
 | 小红书 | ✅ 真机实测通过 | ✅ 真机实测通过 | ✅ 真机实测通过 |
-| 微信公众号 | ✅（单篇最多 24 张原图已验证） | ❌ 暂不支持 | — |
+| 微信公众号 | ✅ 图文文章 + ✅ 图片消息（图集，取原图） | ❌ 暂不支持 | — |
 
 解析出来的内容：标题、正文、作者昵称、头像、封面、全部原图 / 无水印视频直链。
 
@@ -52,11 +52,16 @@ WebView 以 PC UA 加载 `www.douyin.com/video/{id}` → document-start 注入 h
 原图地址用 `https://sns-img-bd.xhscdn.com/{fileId}` 重新拼，比页面里的 `!h5_1080jpg` 压缩版大 3 倍。
 不成功时再用 WebView 读 `__INITIAL_STATE__` 兜底。
 
-**微信公众号：纯 HTTP（最省事的一条）**
+**微信公众号：纯 HTTP（两种情况都支持）**
 
-文章页是服务端渲染好的 HTML：标题在 `var msg_title`、公众号名在 `var nickname`、
-正文在 `<div id="js_content">`，图片真地址在 `data-src`（`src` 只是懒加载占位）。
+① **图文文章**：页面是服务端渲染好的 HTML，标题在 `var msg_title`、公众号名在 `var nickname`、
+正文在 `<div id="js_content">`，图片真地址在 `data-src`（`src` 只是懒加载占位），
 把图片 URL 末尾的尺寸段 `/640` 换成 `/0` 就是原图（1080→1280 宽）。
+
+② **图片消息（图集）**：页面里没有 `js_content`，图片在 `picture_page_info_list` 里。
+每个条目有三份地址，只取 `original_info`（原图、无水印）：
+`cdn_url` 是展示图（比原图小 35%），`watermark_info` 带「公众号·xxx」水印，一律不用。
+
 唯一前提是**必须带一个正常 UA**，不带会被判「环境异常」。
 文章里的视频是腾讯视频 iframe，**当前不支持**。
 

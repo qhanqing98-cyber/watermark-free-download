@@ -28,3 +28,4 @@ Thumbs.db
 #   DouyinDL/keystore/douyindl.jks   签名证书（自用项目，口令在 app/build.gradle.kts）
 #   DouyinDL-APK/*.apk               交付给手机的安装包（README 直接引用）
 #   research/probe_*.js、analyze.js  复现用的抓取脚本
+research/*.bin

@@ -152,3 +152,54 @@
 - ⚠️ 长链接形态 `mp.weixin.qq.com/s?__biz=…&sn=…` 未实测（只测了 `/s/{token}` 短链形态）
 - ⚠️ 需要「关注才能看」/ 需要登录的文章没测（预期失败，代码会打 `PARSE` 日志）
 - ⚠️ 4MB 量级 HTML 在低端机上的解析耗时未测
+
+---
+
+## v1.4.1 修复公众号「图片消息」解析 · 2026-11-29 · lead
+
+**v1.4.0 的真机 bug（用户实测暴露）**：`https://mp.weixin.qq.com/s/dgFimNaDO5x7HX5mPyS7Cg`
+报 `[PARSE] 公众号：页面里没有 js_content`。原因：v1.4.0 只处理「图文文章」形态，
+而这条是公众号「**图片消息（图集）**」——页面里没有 `js_content`，图片在 `picture_page_info_list` 里。
+2.9MB 的页面被判成坏页面。已修。
+
+改动：
+- `core/Html.kt`：新增 `splitTopLevelObjects()`（切 JS 对象字面量数组）与 `unescapeJs()`（`\x26amp;` → `&`）
+- `platform/wechat/WechatArticle.kt`：解析分两条路——有 `js_content` 走图文正文；否则走
+  `picture_page_info_list`。图集每项取 `original_info.cdn_url`（原图），`cdn_url` 作兜底，
+  **`watermark_info.cdn_url` 永久禁用**（带「公众号·xxx」水印）；跳过 `is_qr_code: '1'`；
+  公众号名兜底 `nick_name`、头像 `round_head_img`
+- `versionCode 5 → 6`，`versionName 1.4.0 → 1.4.1`
+
+网络行为实测（Node 探针，2026-11-29）：
+- 图集页：4 个条目，`cdn_url` 2560×5540/1.17MB（无水印但小）→ `original_info` **3463×7495/1.66MB**
+  → `watermark_info` 2560×5540/1.16MB（**右下角「公众号·木砚心」水印，抽帧看图确认**）
+- 4/4 原图下载成功（1.66 / 2.21 / 12.79 / 11.61 MB）；不需要 Referer
+- 图集原图地址里的 `\x26amp;` 必须还原成 `&` 才能下载
+- 图文文章（`二次元插画作品分享 Vol.164`）解析结果与 v1.4.0 一致（24 张），未回归
+
+脚本验证：
+- `pwsh -File scripts/check.ps1` 退出码 0 —— `BUILD SUCCESSFUL in 20s`、验签通过、`versionCode=6 versionName=1.4.1`
+- `check.ps1 -NoBuild -Publish` 退出码 0 → `DouyinDL-APK/无水印下载_v1.4.1.apk`（5,676,618 B）
+- **算法等价验证**：`research/wx_verify_album_logic.js` 逐行复刻新版 Kotlin，跑两份真实 HTML：
+  - `wx_fail.html` → 判定 `picture_message`，标题「荆棘鸟·暖暖」、作者「木砚心」、4 张全选 `original_info`、水印版全部排除
+  - `wx_pc-chrome.html` → 判定 `article`，标题「二次元插画作品分享 Vol.164」、作者「ACG榜单日推」、24 张
+
+未验证：
+- ⚠️ **真机结果未验**（本轮无设备）——这条正是 v1.4.0 出事的地方，务必真机复测
+- ⚠️ 公众号图集里的视频 / 实况（`live_photo.format_info`）未处理
+- ⚠️ 超过 20 张的图集未实测（代码取源码里第一次出现的完整数组，理论上不受 `slice(0,20)` 限制）
+- ⚠️ 公众号文章视频仍不支持
+
+### v1.4.1 追加修复：http 媒体地址会被明文流量策略拦掉
+
+自查时发现（**Node 探针发现不了，只有真机会拦**）：`network_security_config.xml` 是
+`cleartextTrafficPermitted="false"`，优先级高于 manifest 的 `usesCleartextTraffic`；
+而公众号图集原图是 `http://320.wxapp.tc.qq.com/…`，头像与小红书 `imageList[].url` 也是 http。
+
+修复：
+- `core/Urls.kt` 新增 `preferHttps()`（实测这些域名 https 可用：原图 1.66MB image/jpg、头像 image/png，与 http 一致）
+- `WechatArticle` 把所有对外输出的 URL（原图 / 候选 / 封面 / 头像）过一遍 `preferHttps`
+- `Downloader.download()` 对 attempts 统一升级 http→https，兜住其它平台
+
+验证：`node research/wx_probe_https.js`（同地址 http/https 对比）；`check.ps1 -Publish` 退出码 0，
+重新生成 `无水印下载_v1.4.1.apk`（5,544.1 KB，`versionCode=6`）。

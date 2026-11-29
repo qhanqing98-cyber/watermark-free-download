@@ -4,7 +4,7 @@
 
 ## 改代码前先读
 
-- `docs/PITFALLS.md`：22 条已踩过的坑（a_bogus、Set-Cookie、tplv 签名、`watermark=1`、小红书 UA / `xsec_token`、公众号 `/640`→`/0`…），每条都写了「怎么验证」。
+- `docs/PITFALLS.md`：25 条已踩过的坑（a_bogus、Set-Cookie、tplv 签名、`watermark=1`、小红书 UA / `xsec_token`、公众号 `/640`→`/0` 与图集三份地址、明文流量策略…），每条都写了「怎么验证」。
 - `docs/ARCH.md`：分层结构、每个文件管什么、加新平台要改哪几处。
 - `README.md`：对外说明与已支持平台。
 
@@ -29,9 +29,16 @@
 - 抖音注入时机：必须 `WebViewCompat.addDocumentStartJavaScript`（document-start）。**不得**改成「改写主文档 HTML」当主通道——合成 `WebResourceResponse` 会丢 `Set-Cookie`，签不出 `a_bogus`，detail 返回空体（`shouldInterceptRequest` 改写只作兜底）
 - 去水印规则（抖音）：视频候选只放 `play_addr` 系，**永不使用 `download_addr`**；图片不许改写 URL 里的 `tplv` 参数（`x-signature` 对完整路径签名，改了必 403），只用 `pickClean()` 挑不带 `watermark=1` 的变体
 - 去水印规则（小红书）：原图用 `https://sns-img-bd.xhscdn.com/{fileId}` 重新拼，**不许把 `!h5_1080jpg` 这类后缀从原 URL 上删掉**（会 403）
-- 去水印规则（公众号）：图片真地址在 `data-src`（`src` 是懒加载占位）；原图 = 把路径段 `/640` 换成 `/0`；
+- 去水印规则（公众号·图文文章）：图片真地址在 `data-src`（`src` 是懒加载占位）；原图 = 把路径段 `/640` 换成 `/0`；
   只在 `id="js_content"` 到 `rich_media_area_extra` 之间找 `<img>`，并跳过非 `qpic.cn` 域名的小图
+- 去水印规则（公众号·图片消息/图集）：没有 `js_content` 时走 `picture_page_info_list`（JS 对象字面量，**不是 JSON**，
+  用 `Html.splitTopLevelObjects` 切条目）；每项**只能取 `original_info.cdn_url`**（`show_original: true` 时），
+  `cdn_url` 只作兜底，**`watermark_info.cdn_url` 是带「公众号·xxx」水印版，永久禁用**；跳过 `is_qr_code: '1'`；
+  地址里的 `\x26amp;` 要用 `Html.unescapeJs` 还原成 `&`
 - 公众号**必须带正常 UA**（不带会被判「环境异常」，页面里没有 `js_content`）；这条链路没有 WebView 兜底，别加
+- **网络明文策略**：`network_security_config.xml` 是 `cleartextTrafficPermitted="false"`，优先级高于 manifest 的
+  `usesCleartextTraffic`。任何 http 地址在真机都会被拦，所以媒体 URL 一律过 `core/Urls.preferHttps()`；
+  公众号图集原图、头像、小红书 `imageList[].url` 本身都是 http
 - 所有媒体请求（Coil 预览、OkHttp 下载）必须带平台 `Referer`（`Platform.referer`），否则抖音 CDN 403
 - `@JavascriptInterface` 回调必须先 `main.post {}` 切回主线程；WebView 用完必须 `stopLoading` + `removeView` + `destroy`
 - 用户可见文案一律进 `res/values/strings.xml`，不在 Kotlin 里硬编码中文

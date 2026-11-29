@@ -38,4 +38,57 @@ object Html {
     /** 正则首个分组，找不到返回 null */
     fun first(regex: Regex, src: String, group: Int = 1): String? =
         regex.find(src)?.groupValues?.getOrNull(group)?.takeIf { it.isNotBlank() }
+
+    /**
+     * 把一段 JS 数组文本切成「顶层对象」列表（按 `{}` 配对，字符串里的花括号不算）。
+     *
+     * 公众号图片消息的数据是 JS 对象字面量：`width: '2560' * 1`、键不带引号，
+     * 不是合法 JSON，所以不能用 JSONObject 解析，只能这样切片。
+     */
+    fun splitTopLevelObjects(text: String): List<String> {
+        val out = ArrayList<String>()
+        var depth = 0
+        var start = -1
+        var inStr = false
+        var quote = ' '
+        var esc = false
+        for (i in text.indices) {
+            val c = text[i]
+            if (inStr) {
+                if (esc) esc = false
+                else if (c == '\\') esc = true
+                else if (c == quote) inStr = false
+                continue
+            }
+            when (c) {
+                '\'', '"' -> {
+                    inStr = true
+                    quote = c
+                }
+                '{' -> {
+                    if (depth == 0) start = i
+                    depth++
+                }
+                '}' -> {
+                    depth--
+                    if (depth == 0 && start >= 0) {
+                        out.add(text.substring(start, i + 1))
+                        start = -1
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    /**
+     * 还原 JS 字符串里的转义与 HTML 实体：`\x26amp;` → `&`，`\/` → `/`。
+     * 公众号图集的原图地址就长这样，不解开会下载失败。
+     */
+    fun unescapeJs(raw: String): String = decode(
+        raw.replace("\\x26", "&")
+            .replace("\\u0026", "&")
+            .replace("\\/", "/")
+            .replace("\\\\/", "/")
+    )
 }
