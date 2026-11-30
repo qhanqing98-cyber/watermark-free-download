@@ -10,6 +10,8 @@ import com.pcxx.douyindl.platform.xhs.XhsHtmlParser
 import com.pcxx.douyindl.platform.xhs.XhsLinkResolver
 import com.pcxx.douyindl.platform.wechat.WechatLinkResolver
 import com.pcxx.douyindl.platform.wechat.WechatParser
+import com.pcxx.douyindl.platform.weibo.WeiboLinkResolver
+import com.pcxx.douyindl.platform.weibo.WeiboParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -27,12 +29,14 @@ object Platforms {
         DouyinLinkResolver(),
         XhsLinkResolver(),
         WechatLinkResolver(),
+        WeiboLinkResolver(),
     )
 
     private val parsers: Map<Platform, PostParser> = mapOf(
         Platform.DOUYIN to DouyinWebParser(),
         Platform.XHS to XhsHtmlParser(),
         Platform.WECHAT to WechatParser(),
+        Platform.WEIBO to WeiboParser(),
     )
 
     fun parserFor(platform: Platform): PostParser? = parsers[platform]

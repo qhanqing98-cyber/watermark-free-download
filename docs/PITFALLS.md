@@ -252,3 +252,50 @@ Git Bash 风格路径在切到别的目录后被 Java 解析成 `\d\桌面\...`�
 > 顺带说明为什么不能在 Node 探针阶段发现：Node 的 fetch 不执行 Android 的明文策略，
 > 只有真机 / 模拟器才会拦。所以「探针通过」不能替代真机验证——这条就是例子。
 > （2026-11-29 真机验收：图集下载成功，反证 `preferHttps()` 生效。）
+
+## 26. 微博：单条 status 接口不需要 cookie，但列表 / 搜索接口要登录（实测，2026-11）
+
+| 接口 | 无 cookie | 带访客 cookie |
+|---|---|---|
+| `GET https://m.weibo.cn/statuses/show?id={mblogid\|mid}` | ✅ `{"ok":1,"data":{…}}` | ✅ |
+| `GET https://weibo.com/ajax/statuses/show?id=…` | ❌ `{"ok":-100,"url":"…/login.php"}` | ✅ |
+| `GET https://m.weibo.cn/api/container/getIndex?containerid=102803` | ❌ `ok:-100` | ❌ 仍 `ok:-100` |
+| `GET https://weibo.com/ajax/side/hotSearch` | ✅ 可用（只给热搜词，不给具体微博） | ✅ |
+| `GET https://weibo.com/ajax/statuses/mymblog?uid=…` | ❌ 403 | ❌ 403 |
+
+结论：**只要用户给的是具体微博链接，纯 HTTP 就够了**，不用登录、不用 cookie、不用 WebView。
+抓时间线 / 搜索才需要登录态（访客 cookie 也不行），别往那个方向做。
+
+- 怎么验证：`node research/wb_probe9.js`（同一 id 带/不带 cookie 各请求一次，看 `ok` 与长度）
+- 代码位置：`platform/weibo/WeiboParser.kt` 的 `fetch()`
+
+## 27. 微博：视频地址在 `page_info.media_info`，且是**带 Expires 的签名地址**（实测）
+
+一条视频微博（人民日报）的实测结构：
+
+```
+page_info.type = 11
+page_info.object_type = "video"
+page_info.media_info.stream_url_hd = https://f.video.weibocdn.com/o0/xxx.mp4?label=mp4_hd&template=852x480.25.0&…&Expires=1796040923&ssig=…
+page_info.media_info.stream_url    = 同目录的低清版本
+```
+
+- 优先 `stream_url_hd`，退 `stream_url`；`page_info.urls` 里还可能分档（`mp4_720p_mp4` 等），
+  值既可能是字符串也可能是带 `url` 的对象
+- ★ 地址带 `Expires` / `ssig`，**解析完立刻下载**，隔一段时间就失效
+- 文本 `text` 里有 `<a>` 等标签，要剥标签 + 解实体（`Html.decode`）
+
+- 怎么验证：`node research/wb_probe10.js`（打印 `page_info` / `media_info` 全字段）
+- 代码位置：`platform/weibo/WeiboStatus.kt` 的 `videoOf()`
+
+## 28. 微博：多图 `pics[]` 的字段顺序**未实测**（当前按兼容顺序兜底）
+
+公开渠道拿不到多图样本（列表/搜索都要登录，热搜只给一条视频微博），所以图片字段没实测。
+当前实现按 `large.url` → `original.url` → `largest` → `bmiddle` → `url` 的顺序取首选，
+其余作为候选依次重试；同时兼容 `pic_infos`（以 pic_id 为键的对象表）、`mix_media_info.items[]`（图 + 视频混合）、
+`retweeted_status`（本体没媒体时取转发内容）。
+
+- 怎么验证：拿一条多图微博 → App 里解析 → 看 `[IMG] 微博：图片 N 张`，打开「复制原始数据」比对
+  `pics[]` 实际有哪些字段；若首选分辨率不是原图，改 `itemFromPic()` 的 key 顺序即可
+- 代码位置：`platform/weibo/WeiboStatus.kt` 的 `itemFromPic()`
+- 逻辑自测：`node research/wb_verify_kotlin_logic.js`（真实视频样本 + 合成的多图/混合/转发样本）

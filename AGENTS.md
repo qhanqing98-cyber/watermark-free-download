@@ -1,10 +1,10 @@
 # AGENTS.md
 
-**多平台无水印下载** Android App（Kotlin 单模块，包名 `com.pcxx.douyindl`）。个人自用：手机复制分享链接 → 解析 → 存相册。目前支持 **抖音**（WebView 注入 hook 骗页面自己算签名）、**小红书**（纯 HTTP 读页面内嵌 JSON）、**微信公众号**（纯 HTTP 解析服务端渲染的 HTML）。仓库根下 `research/` 是抓取探针，`DouyinDL/` 是源码，`DouyinDL-APK/` 是交付给手机的安装包。
+**多平台无水印下载** Android App（Kotlin 单模块，包名 `com.pcxx.douyindl`）。个人自用：手机复制分享链接 → 解析 → 存相册。目前支持 **抖音**（WebView 注入 hook 骗页面自己算签名）、**小红书**（纯 HTTP 读页面内嵌 JSON）、**微信公众号**（纯 HTTP 解析服务端渲染的 HTML，含图文文章与图片消息/图集）、**微博**（纯 HTTP 调单条 status 接口，免 cookie）。仓库根下 `research/` 是抓取探针，`DouyinDL/` 是源码，`DouyinDL-APK/` 是交付给手机的安装包。
 
 ## 改代码前先读
 
-- `docs/PITFALLS.md`：25 条已踩过的坑（a_bogus、Set-Cookie、tplv 签名、`watermark=1`、小红书 UA / `xsec_token`、公众号 `/640`→`/0` 与图集三份地址、明文流量策略…），每条都写了「怎么验证」。
+- `docs/PITFALLS.md`：28 条已踩过的坑（a_bogus、Set-Cookie、tplv 签名、`watermark=1`、小红书 UA / `xsec_token`、公众号 `/640`→`/0` 与图集三份地址、明文流量策略、微博免 cookie 单条接口…），每条都写了「怎么验证」。
 - `docs/ARCH.md`：分层结构、每个文件管什么、加新平台要改哪几处。
 - `README.md`：对外说明与已支持平台。
 
@@ -15,7 +15,7 @@
 - 手敲等价命令（**无 gradle wrapper，没有 `./gradlew`**）：在 `DouyinDL/` 下先设 `JAVA_HOME=C:\Users\Public\dltc\jdk\jdk-17.0.2`、`ANDROID_HOME` 与 `ANDROID_SDK_ROOT=C:\Users\Public\dltc\sdk`、`GRADLE_USER_HOME=C:\Users\Public\dltc\gradle-home`，再跑 `C:\Users\Public\dltc\gradle\gradle-8.7\bin\gradle.bat assembleRelease`
 - 单测：**当前零测试**。要补 `app/src/test/` 用例必须同时加 junit 依赖——先问所有者
 - 纯逻辑验证（解析规则 / JSON 提取）：`node research/xhs_verify_kotlin_logic.js` 等探针，用真实页面样本跑等价算法
-- 真机验收：`C:\Users\Public\dltc\sdk\platform-tools\adb.exe install -r <apk>`，抖音 / 小红书 / 公众号各跑一条真实链接
+- 真机验收：`C:\Users\Public\dltc\sdk\platform-tools\adb.exe install -r <apk>`，抖音 / 小红书 / 公众号 / 微博各跑一条真实链接
 - 运行时日志：`adb logcat -s DYDL`，或 App 内「诊断模式」面板（同一份 `Diag` 环形缓冲）。阶段名：`LINK`/`HTTP`/`INIT`/`INJECT`/`HOOK`/`PARSE`/`IMG`/`VID`/`RESULT`/`VERIFY`/`TIMEOUT`/`FALLBACK`/`PAGE`/`DL`/`ERROR`
 - 构建产物：`DouyinDL/app/build/outputs/apk/release/app-release.apk`
 
@@ -38,7 +38,11 @@
 - 公众号**必须带正常 UA**（不带会被判「环境异常」，页面里没有 `js_content`）；这条链路没有 WebView 兜底，别加
 - **网络明文策略**：`network_security_config.xml` 是 `cleartextTrafficPermitted="false"`，优先级高于 manifest 的
   `usesCleartextTraffic`。任何 http 地址在真机都会被拦，所以媒体 URL 一律过 `core/Urls.preferHttps()`；
-  公众号图集原图、头像、小红书 `imageList[].url` 本身都是 http
+  公众号图集原图、头像、小红书 `imageList[].url`、微博 `pics`/视频地址本身都是 http
+- 去水印规则（微博）：只走**单条 status 接口** `m.weibo.cn/statuses/show?id={mblogid|mid}`（**免 cookie，实测**）；
+  视频取 `page_info.media_info.stream_url_hd`，其次 `stream_url`（地址带 `Expires`，**解析完必须立即下载**）；
+  图片 `pics[]` 按 `large → original → url` 兼容顺序取，其余作候选。**多图字段尚未实测**，拿到样本后先核对再改顺序
+- 微博**不要**去抓列表 / 搜索接口（`container/getIndex`、`mymblog`）：它们要登录态，访客 cookie 也没用
 - 所有媒体请求（Coil 预览、OkHttp 下载）必须带平台 `Referer`（`Platform.referer`），否则抖音 CDN 403
 - `@JavascriptInterface` 回调必须先 `main.post {}` 切回主线程；WebView 用完必须 `stopLoading` + `removeView` + `destroy`
 - 用户可见文案一律进 `res/values/strings.xml`，不在 Kotlin 里硬编码中文
@@ -57,7 +61,7 @@
 ## 别做
 
 - 不自动 `git commit` / `git push`；改完只提醒「可以提交了」
-- 不动用户数据：手机上已保存的 `Pictures|Movies/抖音下载|小红书下载|公众号下载`、`C:\Users\Public\dltc\gradle-home`、`.gradle` 缓存
+- 不动用户数据：手机上已保存的 `Pictures|Movies/抖音下载|小红书下载|公众号下载|微博下载`、`C:\Users\Public\dltc\gradle-home`、`.gradle` 缓存
 - 不一次改动跨 3 个以上源文件；一个假设一个改动（整体重构除外，需所有者明确同意）
 - 不「顺手优化」没有测试覆盖的核心路径：抖音的注入 / 回传双通道、`DouyinDetail` / `XhsNote` 的去水印挑选逻辑
 - 不在 App 里新增「抖音纯 HTTP 请求解析」的通路：已实测封死，见 `docs/PITFALLS.md` 第 1 条
@@ -67,7 +71,7 @@
 
 - 能跑构建：`scripts/check.ps1` 退出码 0，且第 4 步「源码/产物时间一致性」没有 WARN
 - 能看日志：行为变化必须在 `adb logcat -s DYDL` 里有对应 `[阶段]` 行，不写"应该能行"
-- 能真机复现：解析 / 下载链路改动必须 `adb install -r` 后在真机跑真实链接——**改哪个平台就验哪个平台**（抖音、小红书、公众号各一条）
+- 能真机复现：解析 / 下载链路改动必须 `adb install -r` 后在真机跑真实链接——**改哪个平台就验哪个平台**（抖音、小红书、公众号、微博各一条）
 - 能量化：水印类结论要给「字段 + 抽帧或 MD5 比对」证据（做法见 `research/probe_frames.js`），不写"看起来干净了"
 - 能回滚：一次一个假设、不跨多文件；大改动前提醒所有者先 commit 或开分支
 
@@ -76,4 +80,4 @@
 - `pwsh -File scripts/check.ps1` 退出码 0（含验签通过），APK 位于 `app/build/outputs/apk/release/app-release.apk`
 - 改了解析 / 下载链路：真机跑通对应平台的一条真实链接、相册里能打开
 - 验证记录写进 `docs/TESTING.md`：怎么验证的、验证到什么程度、谁在哪台机器上验的
-- 没验证的部分明确列出（例：「公众号视频不支持」「小红书视频字段没留样本」「实况照片动态部分能否在相册播放未验」「未在 Android 9 以下复测」），不把推断写成事实
+- 没验证的部分明确列出（例：「微博多图字段未实测」「公众号视频不支持」「小红书视频字段没留样本」「实况照片动态部分能否在相册播放未验」「未在 Android 9 以下复测」），不把推断写成事实

@@ -174,7 +174,8 @@ class MainActivity : AppCompatActivity() {
         // 自动模式下只认能处理的平台链接，避免无意义的剪贴板读取提示
         val looksLikeLink = text.contains("douyin.com") || text.contains("iesdouyin.com") ||
             text.contains("xiaohongshu.com") || text.contains("xhslink") ||
-            text.contains("mp.weixin.qq.com")
+            text.contains("mp.weixin.qq.com") ||
+            text.contains("weibo.com") || text.contains("weibo.cn") || text.contains("t.cn")
         if (auto && !looksLikeLink) return
 
         b.etInput.setText(text)

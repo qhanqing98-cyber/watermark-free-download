@@ -220,3 +220,43 @@
 - ⚠️ 超过 20 张的图集未实测（代码取源码里第一次出现的完整数组，理论上不受展示层 `slice(0, 20)` 限制）
 - ⚠️ 公众号文章内嵌视频仍不支持
 - ⚠️ 需要关注 / 登录才能看的文章未测
+
+---
+
+## v1.5.0 新增微博 · 2026-11-30 · lead
+
+改动：新增平台 `Platform.WEIBO` 与 `platform/weibo/`
+（`WeiboLinkResolver` · `WeiboParser` · `WeiboStatus`，另含 `WeiboVisitor` 访客票据兜底）；
+注册表 + manifest 域名（weibo.com / m.weibo.cn / weibo.cn / t.cn）+ 剪贴板识别加微博。
+`versionCode 6 → 7`，`versionName 1.4.1 → 1.5.0`。
+
+网络行为实测（Node 探针）：
+- **单条接口免 cookie**：`GET m.weibo.cn/statuses/show?id={mblogid 或 mid}` 两种 id 形式都返回 `{"ok":1,"data":…}`
+  （同一请求不带任何 cookie 也能拿到 8.6KB 完整 JSON）
+- 对照：`weibo.com/ajax/statuses/show` 无 cookie → `ok:-100`；`container/getIndex`（时间线/热搜/搜索）
+  即使带访客 cookie 也 `ok:-100`；`mymblog` 403。所以**只做单条微博**，不碰列表接口
+- 访客票据流程可用：`genvisitor` 拿到 tid → `visitor?a=incarnate` 换到 SUB/SVB/SUBP/SRT/SRF（仅作兜底）
+- 视频字段实测（人民日报一条视频微博）：`page_info.object_type=video`，
+  `page_info.media_info.stream_url_hd` = `https://f.video.weibocdn.com/o0/xxx.mp4?label=mp4_hd&…&Expires=1796040923&ssig=…`
+  （**带过期时间，解析后必须立即下载**）
+
+脚本验证：
+- `pwsh -File scripts/check.ps1` 退出码 0 —— `BUILD SUCCESSFUL in 1m 10s`、验签通过、`versionCode=7 versionName=1.5.0`
+  （首次编译报了 2 个 Kotlin 错误：`withContext` 缺 return、`toPost` 少 raw 参数，已修）
+- `check.ps1 -NoBuild -Publish` 退出码 0 → `DouyinDL-APK/无水印下载_v1.5.0.apk`（5,681,074 B）
+- APK dex 抽查含 `platform/weibo/*`、`WeiboVisitor`、`mix_media_info`
+- **算法等价验证**：`research/wb_verify_kotlin_logic.js` 逐行复刻 `WeiboStatus` 跑 4 组输入
+  - 真实样本（人民日报视频微博）→ 作者「人民日报」、1 个 VIDEO、描述剥干净、http 头像升 https ✅
+  - 合成样本 1（多图 `large/original/url` 混排）→ 首选 `large`、候选含 `original`+`orj360`、`.gif` 扩展名正确 ✅
+  - 合成样本 2（`mix_media_info` 图+视频）→ 1 IMAGE + 1 VIDEO ✅
+  - 合成样本 3（本体无媒体、仅转发有图）→ 退回 `retweeted_status` 取到 1 张 ✅
+
+真机验证：**未做**（本轮无设备、也没拿到多图样本）。
+
+未验证：
+- ⚠️ **多图微博 `pics[]` 的真实字段结构**：用户表示手上没有样本，当前按
+  `large → original → url` 兼容顺序实现，**未实测**。拿到多图链接后需核对首选是否原图
+- ⚠️ 微博真机解析 / 下载结果（含视频 `Expires` 是否够用）
+- ⚠️ `t.cn` 短链跳转未实测（代码按 302 跟随实现）
+- ⚠️ 长文微博（`isLongText`）正文会被截断，只影响描述文案，不影响媒体
+- ⚠️ 微博视频是否有平台水印未做抽帧比对（样本视频未下载验证）

@@ -55,6 +55,12 @@
                 <!-- 微信公众号文章 -->
                 <data android:scheme="https" android:host="mp.weixin.qq.com" />
                 <data android:scheme="http" android:host="mp.weixin.qq.com" />
+                <!-- 微博（含 t.cn 短链） -->
+                <data android:scheme="https" android:host="weibo.com" />
+                <data android:scheme="https" android:host="www.weibo.com" />
+                <data android:scheme="https" android:host="m.weibo.cn" />
+                <data android:scheme="https" android:host="weibo.cn" />
+                <data android:scheme="https" android:host="t.cn" />
             </intent-filter>
         </activity>
     </application>

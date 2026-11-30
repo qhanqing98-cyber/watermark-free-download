@@ -20,6 +20,7 @@ platform/     平台接入层
   douyin/           DouyinLinkResolver · DouyinWebParser（注入 hook）· DouyinDetail（JSON→模型）
   xhs/              XhsLinkResolver · XhsHtmlParser（纯 HTTP + WebView 兜底）· XhsNote（JSON→模型）
   wechat/           WechatLinkResolver · WechatParser（纯 HTTP）· WechatArticle（HTML→模型）
+  weibo/            WeiboLinkResolver · WeiboParser（纯 HTTP，免 cookie）· WeiboStatus（JSON→模型）
 
 model/        平台无关模型
   Platform          枚举：id / label / album（相册子目录）/ referer
@@ -57,6 +58,10 @@ Platforms.parseAll 逐条：
             A 图文文章：抠 js_content 区块 → <img> 的 data-src → /640 换 /0
             B 图片消息：抠 picture_page_info_list 数组 → 每项取 original_info 原图（弃 watermark_info）
             → WechatArticle.parse（无 WebView、无 cookie、无签名）
+   └─ 微博 WeiboParser：GET m.weibo.cn/statuses/show?id={mblogid|mid}
+            → 单条接口**免 cookie**；视频取 page_info.media_info.stream_url_hd
+            → 图片取 pics[]（large → original → url 兼容顺序，未实测）
+            → 万一要求登录态，再用访客票据换 cookie 重试（genvisitor → incarnate）
    │
    ▼
 MediaPost ──> PostAdapter / MediaAdapter（Coil 预览，带 Referer）
@@ -67,15 +72,15 @@ Downloader ──> MediaStore：Pictures|Movies/<Platform.album>
 
 ## 平台差异（决定了为什么不能共用一条链路）
 
-| | 抖音 | 小红书 | 公众号 |
-|---|---|---|---|
-| 数据来源 | WebView 注入 hook，抓页面自己发的签名请求 | 页面 HTML 内嵌 `window.__INITIAL_STATE__`，纯 HTTP | 服务端渲染 HTML：图文取 `#js_content`，图集取 `picture_page_info_list` |
-| UA | **PC**（移动 UA 拿不到 detail） | **移动端**（PC UA → 302 /login） | **任意正常 UA**（不带 → 「环境异常」） |
-| 鉴权 | cookie + `a_bogus` 签名 | 分享链接里的 `xsec_token`（缺了就 404/sec） | 无 |
-| 耗时 | 3–8 秒 | ~1 秒 | ~1 秒（HTML 4MB 量级） |
-| 图片原图 | `url_list` 里的地址，参数原样保留 | `https://sns-img-bd.xhscdn.com/{fileId}` 重新拼 | 图文：`/640` → `/0`；图集：`original_info.cdn_url` |
-| 视频 | `play_addr` 系，`download_addr` 带水印 | `media.stream.h264[].masterUrl`（已实测） | ❌ 不支持（腾讯视频 iframe） |
-| 人工验证 | 有（滑块），需展开网页 | 目前未见 | 无 |
+| | 抖音 | 小红书 | 公众号 | 微博 |
+|---|---|---|---|---|
+| 数据来源 | WebView 注入 hook，抓页面自己发的签名请求 | 页面 HTML 内嵌 `window.__INITIAL_STATE__`，纯 HTTP | 服务端渲染 HTML：图文取 `#js_content`，图集取 `picture_page_info_list` | `m.weibo.cn/statuses/show` 单条 JSON 接口 |
+| UA | **PC**（移动 UA 拿不到 detail） | **移动端**（PC UA → 302 /login） | **任意正常 UA**（不带 → 「环境异常」） | 移动端 |
+| 鉴权 | cookie + `a_bogus` 签名 | 分享链接里的 `xsec_token`（缺了就 404/sec） | 无 | **单条微博免 cookie**（列表/搜索才要登录） |
+| 耗时 | 3–8 秒 | ~1 秒 | ~1 秒（HTML 4MB 量级） | ~1 秒 |
+| 图片原图 | `url_list` 里的地址，参数原样保留 | `https://sns-img-bd.xhscdn.com/{fileId}` 重新拼 | 图文：`/640` → `/0`；图集：`original_info.cdn_url` | `pics[]` 的 large → original → url（未实测） |
+| 视频 | `play_addr` 系，`download_addr` 带水印 | `media.stream.h264[].masterUrl`（已实测） | ❌ 不支持（腾讯视频 iframe） | `page_info.media_info.stream_url_hd`（带 Expires，需立即下载） |
+| 人工验证 | 有（滑块），需展开网页 | 目前未见 | 无 | 无 |
 
 ## 关键设计取舍
 
