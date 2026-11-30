@@ -4,7 +4,7 @@
 
 ## 改代码前先读
 
-- `docs/PITFALLS.md`：28 条已踩过的坑（a_bogus、Set-Cookie、tplv 签名、`watermark=1`、小红书 UA / `xsec_token`、公众号 `/640`→`/0` 与图集三份地址、明文流量策略、微博免 cookie 单条接口…），每条都写了「怎么验证」。
+- `docs/PITFALLS.md`：30 条已踩过的坑（a_bogus、Set-Cookie、tplv 签名、`watermark=1`、小红书 UA / `xsec_token`、公众号 `/640`→`/0` 与图集三份地址、明文流量策略、微博 `/large/` 改写与实况包装层…），每条都写了「怎么验证」。
 - `docs/ARCH.md`：分层结构、每个文件管什么、加新平台要改哪几处。
 - `README.md`：对外说明与已支持平台。
 
@@ -40,8 +40,13 @@
   `usesCleartextTraffic`。任何 http 地址在真机都会被拦，所以媒体 URL 一律过 `core/Urls.preferHttps()`；
   公众号图集原图、头像、小红书 `imageList[].url`、微博 `pics`/视频地址本身都是 http
 - 去水印规则（微博）：只走**单条 status 接口** `m.weibo.cn/statuses/show?id={mblogid|mid}`（**免 cookie，实测**）；
-  视频取 `page_info.media_info.stream_url_hd`，其次 `stream_url`（地址带 `Expires`，**解析完必须立即下载**）；
-  图片 `pics[]` 按 `large → original → url` 兼容顺序取，其余作候选。**多图字段尚未实测**，拿到样本后先核对再改顺序
+  视频取 `page_info.media_info.stream_url_hd`（地址带 `Expires`，**解析完必须立即下载**）；
+  图片：JSON 的 `pics[].large.url` 其实指向 `mw2000`，**必须把路径段改写成 `/large/`**（2000×3056 → 3681×5624），
+  `mw2000`/`bmiddle`/`orj360` 留作候选；
+  实况：`live_photo_video_data[pid].usid` → `video.weibo.com/media/play?livephoto=<encoded .mov>`，
+  **直连 `.mov` 是 403**，映射没覆盖的图用 `live_photo[]` 富余条目按顺序补
+- 微博水印：账号开启平台水印时**水印烧在上传原图里**（`mw2000` 与 `/large/` 都带，`/original/` 与 `/large/` 同一文件），
+  换地址去不掉，**不要**为此改逻辑；只有不带水印的账号才是干净的
 - 微博**不要**去抓列表 / 搜索接口（`container/getIndex`、`mymblog`）：它们要登录态，访客 cookie 也没用
 - 所有媒体请求（Coil 预览、OkHttp 下载）必须带平台 `Referer`（`Platform.referer`），否则抖音 CDN 403
 - `@JavascriptInterface` 回调必须先 `main.post {}` 切回主线程；WebView 用完必须 `stopLoading` + `removeView` + `destroy`
@@ -80,4 +85,4 @@
 - `pwsh -File scripts/check.ps1` 退出码 0（含验签通过），APK 位于 `app/build/outputs/apk/release/app-release.apk`
 - 改了解析 / 下载链路：真机跑通对应平台的一条真实链接、相册里能打开
 - 验证记录写进 `docs/TESTING.md`：怎么验证的、验证到什么程度、谁在哪台机器上验的
-- 没验证的部分明确列出（例：「微博多图字段未实测」「公众号视频不支持」「小红书视频字段没留样本」「实况照片动态部分能否在相册播放未验」「未在 Android 9 以下复测」），不把推断写成事实
+- 没验证的部分明确列出（例：「微博账号自带水印无法去除」「公众号视频不支持」「小红书视频字段没留样本」「实况在相册里能否按实况播放未验」「未在 Android 9 以下复测」），不把推断写成事实

@@ -23,14 +23,16 @@ import java.io.InputStream
  * 媒体下载器：把图片 / 视频写入系统相册（MediaStore）。
  *
  * 行为要点：
- *   - 每次请求都带平台 Referer（抖音 CDN 不带必 403；小红书不带也行，统一加）
+ *   - 每次请求都带平台 Referer（抖音 CDN 不带必 403；其它平台也统一带）
  *   - 一个 [MediaItem] 有多个候选地址，按顺序重试，第一个成功即停
- *   - 扩展名优先按响应 `Content-Type` 判断（小红书的原图地址没有后缀）
+ *   - 扩展名优先按响应 `Content-Type` 判断（小红书原图地址没后缀、实况返回 octet-stream）
+ *   - **实况照片**：静态图存好后再下载 `liveUrl` 的动态部分，存成 `<名字>_live.mp4`
+ *     （小红书 livePhoto / 微博 live_photo 共用这套逻辑）
  *   - 保存目录：`Pictures|Movies/<Platform.album>`
  */
 class Downloader(private val context: Context) {
 
-    /** 下载单个媒体到相册，返回是否成功 */
+    /** 下载单个媒体到相册（含实况动态部分），返回静态部分是否成功 */
     suspend fun download(
         item: MediaItem,
         platform: Platform,
@@ -40,56 +42,101 @@ class Downloader(private val context: Context) {
         val attempts = item.attempts.map { Urls.preferHttps(it) }.distinct()
         if (attempts.isEmpty()) return@withContext false
 
+        var ok = false
         for ((i, url) in attempts.withIndex()) {
-            try {
-                val req = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", Http.UA_MOBILE)
-                    .header("Referer", platform.referer)
-                    .header("Accept", "*/*")
-                    .build()
+            if (downloadOne(url, baseName, platform, item.kind == MediaKind.VIDEO, item.ext)) {
+                if (i > 0) Diag.log("DL", "第 ${i + 1} 个候选成功")
+                ok = true
+                break
+            }
+            Diag.log("DL", "第 ${i + 1}/${attempts.size} 个候选失败")
+        }
+        if (!ok) {
+            Diag.log("DL", "全部 ${attempts.size} 个候选都失败：$baseName")
+            return@withContext false
+        }
 
-                val ok = Http.media.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        Diag.log("DL", "第 ${i + 1} 个候选 HTTP ${resp.code}，换下一个")
-                        return@use false
-                    }
-                    val body = resp.body ?: return@use false
-                    val mime = resolveMime(item, resp.header("Content-Type"), url)
-                    val ext = resolveExt(item, mime, url)
+        // ★ 实况：静态图存好后再补动态部分
+        if (item.liveUrl.isNotBlank()) {
+            val liveOk = downloadOne(
+                Urls.preferHttps(item.liveUrl),
+                "${baseName}_live",
+                platform,
+                isVideo = true,
+                extHint = "mp4",
+            )
+            Diag.log("DL", if (liveOk) "实况动态已保存 ${baseName}_live" else "实况动态下载失败 $baseName")
+        }
+        true
+    }
+
+    /**
+     * 下载一个 URL 到相册。
+     *
+     * @param extHint 响应没有明确 Content-Type 时的扩展名提示（实况那条常返回 octet-stream）
+     */
+    private fun downloadOne(
+        url: String,
+        baseName: String,
+        platform: Platform,
+        isVideo: Boolean,
+        extHint: String,
+    ): Boolean = try {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", Http.UA_MOBILE)
+            .header("Referer", platform.referer)
+            .header("Accept", "*/*")
+            .build()
+
+        Http.media.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                Diag.log("DL", "HTTP ${resp.code} ${url.take(80)}")
+                false
+            } else {
+                val body = resp.body
+                if (body == null) {
+                    false
+                } else {
+                    val mime = resolveMime(isVideo, resp.header("Content-Type"), url)
+                    val ext = resolveExt(extHint, mime, url, isVideo)
                     val name = "$baseName.$ext"
                     body.byteStream().use { input ->
-                        saveToGallery(input, name, mime, item.kind == MediaKind.VIDEO, platform)
+                        saveToGallery(input, name, mime, isVideo, platform)
                     }
                 }
-                if (ok) {
-                    if (i > 0) Diag.log("DL", "第 ${i + 1} 个候选成功")
-                    return@withContext true
-                }
-            } catch (e: Exception) {
-                Diag.log("DL", "第 ${i + 1} 个候选异常: ${e.message}")
             }
         }
-        Diag.log("DL", "全部 ${attempts.size} 个候选都失败：${baseName}")
+    } catch (e: Exception) {
+        Diag.log("DL", "下载异常: ${e.message}")
         false
     }
 
-    private fun resolveMime(item: MediaItem, contentType: String?, url: String): String {
+    private fun resolveMime(isVideo: Boolean, contentType: String?, url: String): String {
         val byHeader = contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
         if (byHeader.startsWith("image/") || byHeader.startsWith("video/")) return byHeader
-        if (item.kind == MediaKind.VIDEO) return "video/mp4"
-        return when (guessExt(item, url)) {
-            "png" -> "image/png"
-            "webp" -> "image/webp"
-            "gif" -> "image/gif"
+        if (isVideo) return "video/mp4"
+        return when {
+            url.contains(".png", true) -> "image/png"
+            url.contains(".webp", true) -> "image/webp"
+            url.contains(".gif", true) -> "image/gif"
             else -> "image/jpeg"
         }
     }
 
-    private fun resolveExt(item: MediaItem, mime: String, url: String): String {
+    private fun resolveExt(extHint: String, mime: String, url: String, isVideo: Boolean): String {
         mimeToExt(mime)?.let { return it }
-        if (item.ext.isNotBlank()) return item.ext
-        return guessExt(item, url)
+        if (extHint.isNotBlank()) return extHint
+        val path = url.substringBefore('?').lowercase()
+        return when {
+            path.endsWith(".png") -> "png"
+            path.endsWith(".webp") -> "webp"
+            path.endsWith(".gif") -> "gif"
+            path.endsWith(".mp4") -> "mp4"
+            path.endsWith(".mov") -> "mov"
+            isVideo -> "mp4"
+            else -> "jpg"
+        }
     }
 
     private fun mimeToExt(mime: String): String? = when (mime.lowercase()) {
@@ -102,19 +149,6 @@ class Downloader(private val context: Context) {
         "video/quicktime" -> "mov"
         "video/webm" -> "webm"
         else -> null
-    }
-
-    private fun guessExt(item: MediaItem, url: String): String {
-        if (item.ext.isNotBlank()) return item.ext
-        val path = url.substringBefore('?').lowercase()
-        return when {
-            path.contains(".png") -> "png"
-            path.contains(".webp") -> "webp"
-            path.contains(".gif") -> "gif"
-            path.contains(".mp4") -> "mp4"
-            item.kind == MediaKind.VIDEO -> "mp4"
-            else -> "jpg"
-        }
     }
 
     private fun saveToGallery(

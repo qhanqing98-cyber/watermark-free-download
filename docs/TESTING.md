@@ -260,3 +260,55 @@
 - ⚠️ `t.cn` 短链跳转未实测（代码按 302 跟随实现）
 - ⚠️ 长文微博（`isLongText`）正文会被截断，只影响描述文案，不影响媒体
 - ⚠️ 微博视频是否有平台水印未做抽帧比对（样本视频未下载验证）
+
+---
+
+## v1.5.1 微博真机反馈修复：原图档位 + 实况动态 · 2026-11-30 · lead
+
+真机反馈（用户实测 `https://weibo.com/3669102477/5368534952577898`）：
+「**有水印没有去掉，live 只有一帧**」。两个问题性质不同，分别处理。
+
+### 1. 实况只有一帧 → 已修
+
+该微博是**实况照片（live photo）**微博：9 张图，动态部分在 `live_photo_video_data[pid].usid`。
+之前只存了静态 jpg，所以「只有一帧」。
+
+- 直连 `https://livephoto.us.sinaimg.cn/{usid}.mov` → **403**
+- 必须走包装层 `https://video.weibo.com/media/play?livephoto=<URLEncoder(.mov 地址)>` → 200（`video/mp4` 或 `octet-stream`，`ftyp` 容器，155–401KB）
+- `live_photo_video_data` 只覆盖 7/9 个 pid，`live_photo[]` 有 8 条且 usid 与映射不重合 →
+  实现用「没被映射用掉的数组条目按顺序补给缺动态部分的图」，实测 9/9 都有实况
+
+改动：`WeiboStatus.buildLiveMap()` / `leftoverLiveUrls()` / `liveWrapper()` ；
+`MediaItem.liveUrl` 由 `Downloader` 额外存成 `<名字>_live.mp4`（小红书实况同一条路也生效）。
+
+### 2. 有水印 → 原图取错了（已修）+ 该账号水印是烧进文件的（无法去除）
+
+同一张图 7 个档位实测：
+
+| 地址 | 尺寸 | 大小 | 水印 |
+|---|---|---|---|
+| JSON 的 `pics[].large.url`（实为 `mw2000`，之前用的） | 2000×3056 | 1.3MB | 右下角「微博 @鞠婧祎」 |
+| 路径段改写成 `/large/`（现在用的） | **3681×5624** | **11.4MB** | 同样的水印 |
+| `/original/` | 3681×5624 | 11.4MB | 与 `/large/` **字节完全相同** |
+
+结论：**分辨率修好了（2000→3681 宽，1.3MB→11.4MB），但水印去不掉**——
+两个档位都带、`/original/` 与 `/large/` 是同一份文件，说明是该账号开启「图片水印」后
+**烧进上传原图**的内容级水印（与抖音 `download_addr` 同类）。换地址、换参数都无效。
+不带水印的账号取到的原图本身是干净的。
+
+### 脚本验证
+
+- `pwsh -File scripts/check.ps1` 退出码 0 —— `BUILD SUCCESSFUL in 29s`、验签通过、`versionCode=8 versionName=1.5.1`
+- `check.ps1 -NoBuild -Publish` 退出码 0 → `无水印下载_v1.5.1.apk`
+- `node research/wb_verify_live_logic.js`（复刻新 Kotlin 逻辑 + 实网抽查）：
+  9 张图全部改写为 `/large/`、9/9 都带实况；抽查原图 200（11.39MB / 3681×5624、1.34MB / 2316×3088），
+  实况 3 条抽查均 200（`ftyp` 容器）
+- `node research/wb_probe_imgvar.js`（7 档位尺寸/大小对比）、`node research/wb_probe_live3.js`（usid → 包装地址）
+- 抽帧看图：`research/wb_var_0.jpg`（mw2000）与 `research/wb_var_2.jpg`（original）人工比对，水印位置内容一致
+
+### 未验证
+
+- ⚠️ **真机结果**（本轮修复后未上真机）
+- ⚠️ 实况 `_live.mp4` 在相册里能否按「实况」播放（Android 相册对 .mp4 实况的识别取决于机型）
+- ⚠️ 实况动态部分本身是否带水印（ffmpeg 无法解码 H.264，抽帧失败，没能求证）
+- ⚠️ 第 8 条 `live_photo[]` 与 pid 的对应关系是「按顺序补」，可能存在错位（本单 9/9 补上了，但顺序未证实）

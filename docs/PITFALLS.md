@@ -299,3 +299,44 @@ page_info.media_info.stream_url    = 同目录的低清版本
   `pics[]` 实际有哪些字段；若首选分辨率不是原图，改 `itemFromPic()` 的 key 顺序即可
 - 代码位置：`platform/weibo/WeiboStatus.kt` 的 `itemFromPic()`
 - 逻辑自测：`node research/wb_verify_kotlin_logic.js`（真实视频样本 + 合成的多图/混合/转发样本）
+
+## 29. 微博：`pics[].large.url` 其实不是原图；部分账号的水印烧在原图里（实测，2026-11-30）
+
+同一条微博（鞠婧祎，9 图实况）同一张图的不同尺寸档位实测：
+
+| 地址 | 尺寸 | 大小 | 水印 |
+|---|---|---|---|
+| JSON 里 `pics[].large.url`（实为 `mw2000`） | 2000×3056 | 1.3MB | ❌ 右下角「微博 @昵称」 |
+| **把路径段换成 `/large/`** | **3681×5624** | **11.4MB** | ❌ 同样的水印 |
+| `/original/` | 3681×5624 | 11.4MB | ❌ 与 `/large/` **字节完全相同** |
+
+结论两条：
+1. **原图要自己改写路径段**：`https://wx1.sinaimg.cn/mw2000/{pid}.jpg` → `https://wx1.sinaimg.cn/large/{pid}.jpg`。
+   直接用 JSON 给的 `large.url` 会拿到 `mw2000`（少一半像素）。见 `WeiboStatus.toOriginalImage()`。
+2. **这条微博的水印去不掉**：两个尺寸档位都带、`/original/` 与 `/large/` 是同一份文件 →
+   说明水印是**上传时烧进原图**的（账号开了「图片水印」），不是 CDN 按尺寸叠加的。
+   和抖音 `download_addr` 属于同一类「内容级水印」，换地址无效。
+
+- 怎么验证：`node research/wb_probe_imgvar.js`（7 个档位逐个下载打印尺寸/大小），再肉眼比对 `research/wb_var_0.jpg`（mw2000）与 `research/wb_var_2.jpg`（original）
+- 代码位置：`WeiboStatus.toOriginalImage()` + `itemFromPic()`
+
+## 30. 微博实况（live photo）：用 `live_photo_video_data[pid].usid` 拼包装地址，直连 .mov 是 403（实测）
+
+一条实况微博的结构（字段名和直觉不一样）：
+
+```jsonc
+"pics": [ { "pid": "0040jbad...02", "large": {...} }, ... ],   // 9 张
+"live_photo_video_data": { "0040jbad...02": { "usid": "002OdgO8jx08CBeLygkv0h0411000FeK0k01",
+                                              "usid_hd": "000zPkYRjx08CBeLE24o0h0411001FXi0k01" } }, // 7 个 pid
+"live_photo": [ "https://video.weibo.com/media/play?livephoto=https%3A%2F%2Flivephoto.us.sinaimg.cn%2Fxxx.mov" ]  // 8 条
+```
+
+- **直连** `https://livephoto.us.sinaimg.cn/{usid}.mov` → **403**
+- 必须走包装层：`https://video.weibo.com/media/play?livephoto=<URLEncoder(上面的 .mov 地址)>`
+  → 200，`video/mp4` 或 `application/octet-stream`，内容是 `ftyp` 容器（155KB~401KB）
+- `live_photo_video_data` 只覆盖 7/9 个 pid，且 `live_photo[]` 里的 usid 与映射表**完全不重合**；
+  实现里把「没被映射用掉」的数组条目按顺序补给缺动态部分的图（实测补上后 9/9 都有实况）
+- 只存静态帧就是「实况只有一帧」这个现象；现在 `MediaItem.liveUrl` 会被 `Downloader` 额外存成 `<名字>_live.mp4`
+
+- 怎么验证：`node research/wb_probe_live3.js`（映射表逐个拼地址下载）、`node research/wb_verify_live_logic.js`（复刻 Kotlin 逻辑 + 实网抽查）
+- 代码位置：`WeiboStatus.buildLiveMap()` / `leftoverLiveUrls()` / `liveWrapper()`，`Downloader.download()` 末尾的实况分支

@@ -78,8 +78,9 @@ Downloader ──> MediaStore：Pictures|Movies/<Platform.album>
 | UA | **PC**（移动 UA 拿不到 detail） | **移动端**（PC UA → 302 /login） | **任意正常 UA**（不带 → 「环境异常」） | 移动端 |
 | 鉴权 | cookie + `a_bogus` 签名 | 分享链接里的 `xsec_token`（缺了就 404/sec） | 无 | **单条微博免 cookie**（列表/搜索才要登录） |
 | 耗时 | 3–8 秒 | ~1 秒 | ~1 秒（HTML 4MB 量级） | ~1 秒 |
-| 图片原图 | `url_list` 里的地址，参数原样保留 | `https://sns-img-bd.xhscdn.com/{fileId}` 重新拼 | 图文：`/640` → `/0`；图集：`original_info.cdn_url` | `pics[]` 的 large → original → url（未实测） |
+| 图片原图 | `url_list` 里的地址，参数原样保留 | `https://sns-img-bd.xhscdn.com/{fileId}` 重新拼 | 图文：`/640` → `/0`；图集：`original_info.cdn_url` | 路径段改写成 `/large/`（JSON 给的是 `mw2000`） |
 | 视频 | `play_addr` 系，`download_addr` 带水印 | `media.stream.h264[].masterUrl`（已实测） | ❌ 不支持（腾讯视频 iframe） | `page_info.media_info.stream_url_hd`（带 Expires，需立即下载） |
+| 实况 | — | `imageList[].livePhoto`（downloader 存 `_live`） | — | `live_photo_video_data[pid].usid` → 包装层（直连 .mov 403） |
 | 人工验证 | 有（滑块），需展开网页 | 目前未见 | 无 | 无 |
 
 ## 关键设计取舍

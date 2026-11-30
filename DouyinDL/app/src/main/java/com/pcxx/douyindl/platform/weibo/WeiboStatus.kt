@@ -16,17 +16,19 @@ import org.json.JSONObject
  * 接口：`m.weibo.cn/statuses/show?id=…`，返回 `{"ok":1,"data":{…}}`；
  * 桌面接口 `weibo.com/ajax/statuses/show` 直接返回 status 本身（两种都兼容）。
  *
- * ## 已实测（2026-11，一条视频微博）
+ * ## 已实测（2026-11，一条视频微博 + 一条 9 图实况微博）
  * - 视频在 `page_info.media_info.stream_url_hd`（其次 `stream_url`），`page_info.object_type = video`
  * - `page_info.urls` 里也可能有分档 mp4（`mp4_720p_mp4` 等），值可能是字符串也可能是对象
  * - 文本 `text` 里带 `<a>` 等标签，要剥标签 + 解实体
+ * - **图片原图**：JSON 里的 `pics[].large.url` 给的其实还是 `mw2000`（2000×3056），
+ *   真正的原图要把路径段换成 `/large/`（实测 3681×5624 / 11.6MB，`/original/` 与之字节相同）
+ * - **实况（live photo）**：`live_photo_video_data[pid].usid` → 拼包装地址
+ *   `video.weibo.com/media/play?livephoto=<encoded livephoto.us.sinaimg.cn/{usid}.mov>` 可下到 MP4
+ *   （**直连 .mov 是 403**）；`live_photo[]` 里那串地址与 pid 映射不重合，只能按序号兜底
  *
- * ## 未实测（缺多图样本，按兼容顺序兜底）
- * - 图片：`pics[]` 的 `large.url` → `original.url` → `url`；
- *   另兼容 `pic_infos`（以 pic_id 为键的对象表）
- * - 混合媒体 `mix_media_info.items[]`
- * - 转发微博（自身没有媒体时，取 `retweeted_status` 的媒体）
- * - 长文（`isLongText`）正文被截断，只影响描述文案，不影响图片/视频
+ * ## 已知无法解决
+ * - 该条微博右下角「微博 @昵称」水印**烧在上传的原图里**：`mw2000` 与 `large` 都带，
+ *   换任何尺寸档位都在（见 docs/PITFALLS.md 第 29 条）。属于内容级水印，不是取错变体。
  */
 object WeiboStatus {
 
@@ -63,8 +65,15 @@ object WeiboStatus {
 
         val desc = cleanText(d.optString("text"))
 
+        val liveMap = buildLiveMap(d)
+        // 映射表没覆盖到的图，用 live_photo[] 里「没被映射用掉」的地址按顺序补
+        val leftovers = leftoverLiveUrls(d, liveMap)
+        var leftoverIndex = 0
+
         val items = mutableListOf<MediaItem>()
-        items += imagesOf(d)
+        items += imagesOf(d, liveMap) {
+            leftovers.getOrNull(leftoverIndex++).orEmpty()
+        }
 
         videoOf(d)?.let { items += it }
 
@@ -76,7 +85,7 @@ object WeiboStatus {
             val retweeted = d.optJSONObject("retweeted_status")
             if (retweeted != null) {
                 Diag.log("PARSE", "微博：本体没有媒体，改用转发内容的媒体")
-                items += imagesOf(retweeted)
+                items += imagesOf(retweeted, emptyMap()) { "" }
                 videoOf(retweeted)?.let { items += it }
                 items += mixMediaOf(retweeted)
             }
@@ -107,47 +116,132 @@ object WeiboStatus {
 
     // ---------------- 图片 ----------------
 
-    private fun imagesOf(d: JSONObject): List<MediaItem> {
+    private fun imagesOf(
+        d: JSONObject,
+        liveMap: Map<String, String>,
+        liveByIndex: (Int) -> String,
+    ): List<MediaItem> {
         val out = mutableListOf<MediaItem>()
 
         d.optJSONArray("pics")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val pic = arr.optJSONObject(i) ?: continue
-                itemFromPic(pic)?.let { out.add(it) }
+                val pid = pic.optString("pid")
+                val live = liveMap[pid].orEmpty().ifBlank { liveByIndex(i) }
+                itemFromPic(pic, live)?.let { out.add(it) }
             }
         }
 
         // 兼容：pic_infos 是以 pic_id 为键的对象表
         d.optJSONObject("pic_infos")?.let { map ->
             val keys = map.keys()
+            var idx = 0
             while (keys.hasNext()) {
-                val pic = map.optJSONObject(keys.next()) ?: continue
-                itemFromPic(pic)?.let { out.add(it) }
+                val key = keys.next()
+                val pic = map.optJSONObject(key) ?: continue
+                val live = liveMap[key].orEmpty().ifBlank { liveByIndex(idx) }
+                itemFromPic(pic, live)?.let { out.add(it) }
+                idx++
             }
         }
         return out
     }
 
-    /** 单个 pic 对象 → MediaItem。顺序：large → original → url（★ 多图样本未实测，见类注释） */
-    private fun itemFromPic(pic: JSONObject): MediaItem? {
-        val ordered = mutableListOf<String>()
+    /**
+     * 单个 pic 对象 → MediaItem。
+     *
+     * ★ 实测：JSON 里的 `large.url` 其实指向 `mw2000`（2000×3056），
+     * 真正的原图是同一 pid 换成 `/large/`（3681×5624），所以这里**改写路径段**而不是照抄 URL。
+     * 其余尺寸档位（mw2000 / bmiddle / orj360）留作候选，万一原图 403 还能退回。
+     */
+    private fun itemFromPic(pic: JSONObject, liveUrl: String): MediaItem? {
+        val jsonUrls = mutableListOf<String>()
         for (key in listOf("large", "original", "largest", "bmiddle", "url")) {
             val v = pic.optString(key)
-            if (v.isNotBlank() && v.startsWith("http")) ordered.add(v)
-            val obj = pic.optJSONObject(key)
-            if (obj != null) {
-                val u = obj.optString("url")
-                if (u.isNotBlank()) ordered.add(u)
-            }
+            if (v.isNotBlank() && v.startsWith("http")) jsonUrls.add(v)
+            pic.optJSONObject(key)?.optString("url")?.takeIf { it.isNotBlank() }?.let { jsonUrls.add(it) }
         }
-        val cleaned = ordered.map { Urls.preferHttps(it) }.distinct()
-        val primary = cleaned.firstOrNull() ?: return null
+        val cleaned = jsonUrls.map { Urls.preferHttps(it) }.distinct()
+        val best = cleaned.firstOrNull() ?: return null
+        val original = toOriginalImage(best)
+        val candidates = (listOf(best) + cleaned.drop(1)).map { Urls.preferHttps(it) }
+            .filter { it != original }
+            .distinct()
+
+        val geo = pic.optJSONObject("large")?.optJSONObject("geo")
         return MediaItem(
             kind = MediaKind.IMAGE,
-            url = primary,
-            candidates = cleaned.drop(1),
-            ext = extOf(primary),
+            url = original,
+            candidates = candidates,
+            width = geo?.optInt("width") ?: 0,
+            height = geo?.optInt("height") ?: 0,
+            ext = extOf(original),
+            liveUrl = Urls.preferHttps(liveUrl),
         )
+    }
+
+    /**
+     * 微博图片把尺寸档位放在路径第一段：`https://wx1.sinaimg.cn/mw2000/{pid}.jpg`。
+     * 换成 `/large/` 就是原图（实测 2000×3056 → 3681×5624，`/original/` 与 `/large/` 字节相同）。
+     * 只对 sinaimg 图片域名动手，其它地址原样返回。
+     */
+    fun toOriginalImage(best: String): String {
+        val m = Regex("^(https?://[a-z0-9.]*sinaimg\\.cn/)([a-z0-9._]+)(/.*)$", RegexOption.IGNORE_CASE)
+            .find(best) ?: return best
+        val (host, seg, rest) = m.destructured
+        if (!SIZE_SEGMENTS.contains(seg.lowercase())) return best
+        return host + "large" + rest
+    }
+
+    private val SIZE_SEGMENTS = setOf(
+        "orj360", "orj480", "orj1080", "thumb150", "thumbnail", "square", "small",
+        "bmiddle", "mw690", "mw1024", "mw2000", "wap180", "wap320", "wap720", "original", "large",
+    )
+
+    /** 实况：`live_photo_video_data` 里 pid → usid（优先 hd），拼成可下载的包装地址 */
+    private fun buildLiveMap(d: JSONObject): Map<String, String> {
+        val out = HashMap<String, String>()
+        d.optJSONObject("live_photo_video_data")?.let { map ->
+            val keys = map.keys()
+            while (keys.hasNext()) {
+                val pid = keys.next()
+                val obj = map.optJSONObject(pid) ?: continue
+                val usid = obj.optString("usid_hd").ifBlank { obj.optString("usid") }
+                if (usid.isNotBlank()) out[pid] = liveWrapper(usid)
+            }
+        }
+        if (out.isNotEmpty()) Diag.log("VID", "微博：实况动态 ${out.size} 条")
+        return out
+    }
+
+    /** 直连 `livephoto.us.sinaimg.cn/{usid}.mov` 会 403，必须走这个包装层（实测返回 video/mp4） */
+    private fun liveWrapper(usid: String): String {
+        val mov = "https://livephoto.us.sinaimg.cn/$usid.mov"
+        val encoded = try {
+            java.net.URLEncoder.encode(mov, "UTF-8")
+        } catch (e: Exception) {
+            mov
+        }
+        return "https://video.weibo.com/media/play?livephoto=$encoded"
+    }
+
+    /**
+     * `live_photo[]` 里「映射表没用到的」地址。
+     *
+     * 实测这条：`pics` 9 张、`live_photo_video_data` 只覆盖 7 个 pid、`live_photo[]` 有 8 条，
+     * 且数组与 pid 的 usid 完全不重合，所以只能把这些富余条目按顺序补给没有动态部分的图。
+     */
+    private fun leftoverLiveUrls(d: JSONObject, liveMap: Map<String, String>): List<String> {
+        val arr = d.optJSONArray("live_photo") ?: return emptyList()
+        val used = liveMap.values.map { it }.toSet()
+        val out = ArrayList<String>()
+        for (i in 0 until arr.length()) {
+            val u = Urls.preferHttps(arr.optString(i))
+            if (u.isBlank() || u in used) continue
+            out.add(u)
+        }
+        if (out.isNotEmpty()) Diag.log("VID", "微博：实况兜底候选 ${out.size} 条")
+        return out
     }
 
     // ---------------- 视频 ----------------
