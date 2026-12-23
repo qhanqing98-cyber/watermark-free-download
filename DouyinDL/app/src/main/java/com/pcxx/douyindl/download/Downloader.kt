@@ -88,7 +88,7 @@ class Downloader(private val context: Context) {
         }
         return try {
             val ok = out.file.inputStream().use {
-                saveToGallery(it, "$baseName.${out.ext}", out.mime, true, platform)
+                saveToGallery(it, "$baseName.${out.ext}", out.mime, true, platform, out.file.length())
             }
             Diag.log("DL", if (ok) "HLS 已保存 $baseName.${out.ext}" else "HLS 写入相册失败 $baseName")
             ok
@@ -133,8 +133,10 @@ class Downloader(private val context: Context) {
                     val mime = resolveMime(isVideo, resp.header("Content-Type"), url)
                     val ext = resolveExt(extHint, mime, url, isVideo)
                     val name = "$baseName.$ext"
+                    // Content-Length 可用于「假成功」校验：chunked 没有就是 -1，跳过
+                    val declared = body.contentLength()
                     body.byteStream().use { input ->
-                        saveToGallery(input, name, mime, isVideo, platform)
+                        saveToGallery(input, name, mime, isVideo, platform, declared)
                     }
                 }
             }
@@ -183,16 +185,21 @@ class Downloader(private val context: Context) {
         else -> null
     }
 
+    /**
+     * @param expectedLength 响应声明的字节数（Content-Length）；> 0 时写完会核对「收到 == 声明」，
+     *                       不一致按失败处理并清掉已写内容（防 chunked 断流「假成功」）。-1 = 不核对。
+     */
     private fun saveToGallery(
         input: InputStream,
         fileName: String,
         mime: String,
         isVideo: Boolean,
         platform: Platform,
+        expectedLength: Long = -1,
     ): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        saveViaMediaStore(input, fileName, mime, isVideo, platform)
+        saveViaMediaStore(input, fileName, mime, isVideo, platform, expectedLength)
     } else {
-        saveViaFile(input, fileName, isVideo, platform)
+        saveViaFile(input, fileName, isVideo, platform, expectedLength)
     }
 
     /** Android 10+：直接写 MediaStore，无需存储权限 */
@@ -202,6 +209,7 @@ class Downloader(private val context: Context) {
         mime: String,
         isVideo: Boolean,
         platform: Platform,
+        expectedLength: Long,
     ): Boolean {
         val collection = if (isVideo) {
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI
@@ -218,7 +226,18 @@ class Downloader(private val context: Context) {
         val resolver = context.contentResolver
         val uri = resolver.insert(collection, values) ?: return false
         return try {
-            resolver.openOutputStream(uri)?.use { out -> input.copyTo(out) } ?: return false
+            val out = resolver.openOutputStream(uri)
+            if (out == null) {
+                // 拿不到输出流也要把这行 IS_PENDING=1 的隐藏记录删掉，别留孤儿
+                runCatching { resolver.delete(uri, null, null) }
+                return false
+            }
+            val copied = out.use { input.copyTo(it) }
+            if (expectedLength > 0 && copied != expectedLength) {
+                Diag.log("DL", "字节数不符（$copied/$expectedLength），丢弃")
+                runCatching { resolver.delete(uri, null, null) }
+                return false
+            }
             values.clear()
             values.put(MediaStore.MediaColumns.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
@@ -229,21 +248,33 @@ class Downloader(private val context: Context) {
         }
     }
 
-    /** Android 9 及以下：写公共目录再通知扫描 */
+    /** Android 9 及以下：写公共目录再通知扫描；失败要把写了一半的文件删掉 */
     private fun saveViaFile(
         input: InputStream,
         fileName: String,
         isVideo: Boolean,
         platform: Platform,
-    ): Boolean = try {
-        val dirType = if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES
-        val dir = File(Environment.getExternalStoragePublicDirectory(dirType), platform.album)
-        if (!dir.exists()) dir.mkdirs()
-        val f = File(dir, fileName)
-        FileOutputStream(f).use { input.copyTo(it) }
-        MediaScannerConnection.scanFile(context, arrayOf(f.absolutePath), null, null)
-        true
-    } catch (e: Exception) {
-        false
+        expectedLength: Long,
+    ): Boolean {
+        var f: File? = null
+        return try {
+            val dirType = if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES
+            val dir = File(Environment.getExternalStoragePublicDirectory(dirType), platform.album)
+            if (!dir.exists()) dir.mkdirs()
+            val file = File(dir, fileName)
+            f = file
+            val copied = FileOutputStream(file).use { input.copyTo(it) }
+            if (expectedLength > 0 && copied != expectedLength) {
+                Diag.log("DL", "字节数不符（$copied/$expectedLength），丢弃")
+                runCatching { file.delete() }
+                return false
+            }
+            MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), null, null)
+            true
+        } catch (e: Exception) {
+            // 半截文件别留在相册目录
+            runCatching { f?.delete() }
+            false
+        }
     }
 }

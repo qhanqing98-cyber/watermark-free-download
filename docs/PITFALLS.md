@@ -418,3 +418,16 @@ page_info.media_info.stream_url    = 同目录的低清版本
 - 验证：`node research/hls_fmp4_probe.js`（Apple bipbop fmp4 流：最高码率变体 → EXT-X-MAP 721B → 100 片 →
   Range 206 → 初始化段第 4 字节起 `ftyp` → 拼起来含 `ftyp` / `moov` / `moof`），旧的 TS 流用 `node research/web_sniff_probe.js`
 - 代码位置：`download/HlsDownloader.kt`（`parsePlaylist` / `pickVariant` / `bytes(range)` / `Output(ext, mime)`）、`Downloader.downloadHls` 用 `Output` 的 ext/mime
+
+## 35. 下载失败时「半截」怎么处理：删隐藏行、删老系统文件、启动清 cacheDir、核对 Content-Length
+
+- Android 10+（`saveViaMediaStore`）：先 `insert` 一行 `IS_PENDING=1`（相册看不见）→ 边下边写 → 成功才置 0；
+  异常 `catch` → `resolver.delete(uri)`。**`openOutputStream(uri)` 返回 null 时以前直接 `return false` 会留一行 IS_PENDING=1 的孤儿** → v1.9.1 也删
+- Android 9 及以下（`saveViaFile`）：直接写公共目录，失败后以前只 `return false`，**半截文件留盘** → v1.9.1 在 `catch` 里 `f?.delete()`
+- HLS：写 `cacheDir/hls_*.ts|mp4`，任何分片失败 `out.delete()`；但 **App 被杀 / 崩溃时 `catch` 跑不到** →
+  `App.onCreate` 后台清 `hls_*` 残留（Diag `[DL] 启动清理上次残留的 HLS 临时文件 N 个`）
+- 「假成功」：有 `Content-Length` 时 OkHttp 会在提前 EOF 抛 `unexpected end of stream`；**chunked（没有 Content-Length）断流会被当正常结束** →
+  v1.9.1 在 `saveViaMediaStore` / `saveViaFile` 拿 `copyTo` 返回的字节数和 `body.contentLength()` 比，不一致就删掉按失败；
+  `HlsDownloader.bytes()` 的每个分片也核对（`declared > 0` 才比；OkHttp 透明解压 gzip 时 contentLength 是 -1 → 不核对）
+- 怎么验证：代码审查 + `check.ps1` 退出码 0；**真机断网复现没做**（测法：下载中点飞行模式，看相册无残留、重新下载正常）
+- 代码位置：`download/Downloader.kt`（`saveViaMediaStore` / `saveViaFile` / `saveToGallery(expectedLength)`）、`download/HlsDownloader.kt` `bytes()`、`App.kt` `onCreate()`

@@ -458,3 +458,25 @@
 - ⚠️ 服务器忽略 Range 回 200 的本地切片分支只有代码，没有实网样本
 - ⚠️ AES-128 真实加密流仍然没有样本（只有代码）
 - ⚠️ SAMPLE-AES / DRM 流：按设计**不支持**，只会日志里写原因、界面「保存失败 1 项」（未读界面提示）
+
+## v1.9.1 下载失败的「半截」清理 + Content-Length 核对 · 2026-12-23 · lead
+
+### 做了什么（补 4 个洞）
+
+- `saveViaMediaStore`：`openOutputStream` 返回 null → 也 `delete(uri)`（不再留 IS_PENDING=1 孤儿行）
+- `saveViaFile`（Android 9 及以下）：失败 `catch` → `f?.delete()`（不再留半截文件）
+- `App.onCreate`：后台清 `cacheDir/hls_*` 残留（HLS 下载被杀 / 崩溃留下的临时文件）；清到会写 `[DL] 启动清理…`
+- 长度核对：`saveToGallery(..., expectedLength)`，`copyTo` 的字节数必须 == `body.contentLength()`（>0 时），
+  不等就删掉按失败；`HlsDownloader.bytes()` 每个分片同样核对
+- 版本 `versionCode 14 / versionName 1.9.1`；APK `无水印下载_v1.9.1.apk`
+
+### 验证（本机，未上真机）
+
+- `pwsh -File scripts/check.ps1 -Publish` 退出码 0；验签通过；`versionCode=14 versionName=1.9.1`
+
+### 未验证
+
+- ⚠️ 真机断网复现没做（下载中开飞行模式 → 相册是否无残留、重试是否正常）
+- ⚠️ 「Content-Length 不符」分支没有真实样本（只有代码）
+- ⚠️ Android 9 及以下的 `saveViaFile` 路径没跑
+- ⚠️ 启动清 cacheDir 的日志没在真机 logcat 核对

@@ -259,7 +259,14 @@ object HlsDownloader {
                 Diag.log("DL", "HLS 分片 HTTP ${r.code} ${url.take(80)}")
                 null
             } else {
-                val data = r.body?.bytes() ?: return null
+                val body = r.body ?: return null
+                val declared = body.contentLength()
+                val data = body.bytes()
+                // 响应声明了长度就核对：chunked 断流时 OkHttp 可能把 EOF 当正常结束 → 防「假成功」
+                if (declared > 0 && data.size.toLong() != declared) {
+                    Diag.log("DL", "HLS 分片字节数不符（${data.size}/$declared），丢弃 ${url.take(80)}")
+                    return null
+                }
                 if (range != null && r.code == 200 && data.size.toLong() >= range.offset + range.length) {
                     data.copyOfRange(range.offset.toInt(), (range.offset + range.length).toInt())
                 } else data
