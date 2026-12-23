@@ -403,3 +403,18 @@ page_info.media_info.stream_url    = 同目录的低清版本
 - 已知抓不到：`blob:` / DRM / 页面还没开始播放（用户没点播放，嗅探窗口只有 6 秒）
 - 验证：`node research/web_sniff_probe.js`（kindOf 8 条用例 + 公开 TS 测试流 master→变体→64 分片→下 2 片首字节 0x47）
 - 代码位置：`platform/web/WebSniff.kt` · `WebSniffResolver.kt` · `WebSniffParser.kt`、`download/HlsDownloader.kt`、`Downloader.downloadHls()`、`Platforms.resolveAll()`
+
+## 34. HLS 的「不支持的加密」怎么处理：SAMPLE-AES 做不了，fMP4（EXT-X-MAP）和 BYTERANGE 能做
+
+- `METHOD=AES-128`：整片 AES-CBC → 能解（有 key URI；`IV` 缺省用分片序号 16 字节大端）
+- `METHOD=SAMPLE-AES` / `SAMPLE-AES-CTR` / `SAMPLE-AES-CENC`：**逐样本加密**（TS 按 PES/NAL 分块、fMP4 是 CENC 盒子 + 密钥系统），
+  不是整片 AES，没有密钥/解密器做不了；现实中基本等于 DRM（FairPlay / Widevine）→
+  `HlsDownloader.parsePlaylist` 直接返回 null，Diag 写明「用 xxx 加密，暂不支持」，**不要硬解**
+- `#EXT-X-MAP`（fMP4 分片）：**不是加密**，之前被误当不支持 → v1.9.0 已支持：
+  先把初始化段写入（有 BYTERANGE 就带 Range 请求），再顺序拼各分片 → 输出 `.mp4`（`video/mp4`），**不是 `.ts`**
+- `#EXT-X-BYTERANGE`：同一文件里切字节区间（Apple 的 fmp4 示例流就是 721B 的 moov + 100 个 byte-range 分片都指向 `main.mp4`）
+  → 发 `Range: bytes=off-end`；服务器回 206 直接用；回 200（忽略 Range）就本地切 `data[off .. off+len)`
+- 加密 + fMP4 同时出现也按逐片 AES-128 解（少见）
+- 验证：`node research/hls_fmp4_probe.js`（Apple bipbop fmp4 流：最高码率变体 → EXT-X-MAP 721B → 100 片 →
+  Range 206 → 初始化段第 4 字节起 `ftyp` → 拼起来含 `ftyp` / `moov` / `moof`），旧的 TS 流用 `node research/web_sniff_probe.js`
+- 代码位置：`download/HlsDownloader.kt`（`parsePlaylist` / `pickVariant` / `bytes(range)` / `Output(ext, mime)`）、`Downloader.downloadHls` 用 `Output` 的 ext/mime

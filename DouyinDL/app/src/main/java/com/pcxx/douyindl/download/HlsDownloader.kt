@@ -13,24 +13,32 @@ import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * HLS（m3u8）下载：拉播放列表 → 选最高码率变体 → 逐片下载 → 拼成一个 .ts 临时文件。
+ * HLS（m3u8）下载：拉播放列表 → 选最高码率变体 → 逐片下载 → 拼成一个文件。
  *
  * 支持：
  *   - master playlist（`#EXT-X-STREAM-INF`，取 BANDWIDTH 最大的变体）
  *   - 相对地址（按播放列表地址解析）
  *   - `#EXT-X-KEY:METHOD=AES-128`（URI + 可选 IV；没写 IV 用分片序号当 IV，按 RFC 8216）
- * 不支持（返回 null，Diag 有日志）：
- *   - `METHOD=SAMPLE-AES`、DRM
- *   - `#EXT-X-MAP`（fMP4 分片）
+ *   - **fMP4 分片**：`#EXT-X-MAP` 初始化段（可带 BYTERANGE）先写入，后面接各分片 → 输出 `.mp4`（`video/mp4`）
+ *   - **`#EXT-X-BYTERANGE`**：分片是同一文件里的字节区间 → 发 `Range` 头；服务器不支持 Range（回 200 整文件）时自己切片
+ * 不支持（返回 null，Diag 写清原因）：
+ *   - `METHOD=SAMPLE-AES` / `SAMPLE-AES-CTR` / `SAMPLE-AES-CENC`（逐样本加密，多为 DRM，另见 docs/PITFALLS.md 第 34 条）
+ *   - 加密但 `#EXT-X-KEY` 没给 `URI`
  * 返回的临时文件由调用方负责删。
  */
 object HlsDownloader {
 
     private const val MAX_SEGMENTS = 4000
 
-    private class Seg(val url: String, val keyUri: String?, val iv: ByteArray?, val seq: Long)
+    /** 下载结果：临时文件 + 该用什么扩展名 / MIME 存相册（TS 是 .ts / video/mp2t，fMP4 是 .mp4 / video/mp4） */
+    class Output(val file: File, val ext: String, val mime: String)
 
-    fun fetchToTemp(context: Context, url: String, referer: String): File? {
+    private class ByteRange(val length: Long, val offset: Long)
+    private class Seg(val url: String, val keyUri: String?, val iv: ByteArray?, val seq: Long, val range: ByteRange?)
+    private class InitSeg(val url: String, val range: ByteRange?)
+    private class Plan(val init: InitSeg?, val segs: List<Seg>)
+
+    fun fetchToTemp(context: Context, url: String, referer: String): Output? {
         return try {
             var text = get(url, referer) ?: return null
             if (text.contains("#EXT-X-STREAM-INF")) {
@@ -42,38 +50,41 @@ object HlsDownloader {
                 Diag.log("DL", "HLS：选最高码率变体 ${variant.take(90)}")
                 text = get(variant, referer) ?: return null
             }
-            val segs = parseSegments(text, url)
-            if (segs == null) {
-                Diag.log("DL", "HLS：播放列表含不支持的加密 / fMP4（SAMPLE-AES 或 EXT-X-MAP），放弃")
-                return null
-            }
-            if (segs.isEmpty()) {
+            val plan = parsePlaylist(text, url) ?: return null
+            if (plan.segs.isEmpty()) {
                 Diag.log("DL", "HLS：播放列表里没有分片")
                 return null
             }
-            Diag.log("DL", "HLS：${segs.size} 个分片，开始下载")
+            val fmp4 = plan.init != null
+            val ext = if (fmp4) "mp4" else "ts"
+            val mime = if (fmp4) "video/mp4" else "video/mp2t"
+            Diag.log("DL", "HLS：${plan.segs.size} 个分片${if (fmp4) " + fMP4 初始化段" else ""}，开始下载")
 
-            val out = File.createTempFile("hls_", ".ts", context.cacheDir)
+            val out = File.createTempFile("hls_", ".$ext", context.cacheDir)
             var keyUri: String? = null
             var key: ByteArray? = null
             try {
                 out.outputStream().use { fos ->
-                    for ((i, s) in segs.withIndex()) {
-                        val data = bytes(s.url, referer) ?: throw IOException("第 ${i + 1} 个分片下载失败")
+                    plan.init?.let { init ->
+                        val head = bytes(init.url, referer, init.range) ?: throw IOException("fMP4 初始化段下载失败")
+                        fos.write(head)
+                    }
+                    for ((i, s) in plan.segs.withIndex()) {
+                        val data = bytes(s.url, referer, s.range) ?: throw IOException("第 ${i + 1} 个分片下载失败")
                         val plain: ByteArray = if (s.keyUri == null) data else {
                             if (keyUri != s.keyUri) {
-                                key = bytes(s.keyUri, referer) ?: throw IOException("AES key 下载失败")
+                                key = bytes(s.keyUri, referer, null) ?: throw IOException("AES key 下载失败")
                                 keyUri = s.keyUri
                             }
                             aesDecrypt(data, key ?: throw IOException("AES key 为空"), s.iv ?: seqIv(s.seq))
                         }
                         fos.write(plain)
-                        if (i % 20 == 0 || i == segs.lastIndex) {
-                            Diag.log("DL", "HLS ${i + 1}/${segs.size}")
+                        if (i % 20 == 0 || i == plan.segs.lastIndex) {
+                            Diag.log("DL", "HLS ${i + 1}/${plan.segs.size}")
                         }
                     }
                 }
-                out
+                return Output(out, ext, mime)
             } catch (e: Exception) {
                 out.delete()
                 throw e
@@ -86,11 +97,16 @@ object HlsDownloader {
 
     // ---------------- 播放列表解析 ----------------
 
-    private fun parseSegments(text: String, baseUrl: String): List<Seg>? {
+    /** 返回 null = 有明确不支持的东西（日志已写明原因） */
+    private fun parsePlaylist(text: String, baseUrl: String): Plan? {
         val segs = ArrayList<Seg>()
+        var init: InitSeg? = null
         var keyUri: String? = null
         var iv: ByteArray? = null
         var seqBase = 0L
+        var pendingRange: ByteRange? = null
+        var lastRangeEnd = 0L
+
         for (raw in text.lines()) {
             val l = raw.trim()
             if (l.isEmpty()) continue
@@ -99,37 +115,63 @@ object HlsDownloader {
                     seqBase = l.substringAfter(':').trim().toLongOrNull() ?: 0L
                 }
                 l.startsWith("#EXT-X-KEY:") -> {
-                    val method = Regex("METHOD=([^,]+)").find(l)?.groupValues?.get(1)?.trim()
+                    val method = Regex("METHOD=([^,]+)").find(l)?.groupValues?.get(1)?.trim()?.uppercase()
                     when {
                         method == null || method == "NONE" -> {
                             keyUri = null
                             iv = null
                         }
                         method == "AES-128" -> {
-                            val uri = Regex("URI=\"([^\"]+)\"").find(l)?.groupValues?.get(1) ?: return null
+                            val uri = Regex("URI=\"([^\"]+)\"").find(l)?.groupValues?.get(1)
+                            if (uri.isNullOrBlank()) {
+                                Diag.log("DL", "HLS：AES-128 没给 key URI，无法解密")
+                                return null
+                            }
                             val ivHex = Regex("IV=0x([0-9a-fA-F]+)").find(l)?.groupValues?.get(1)
                             keyUri = Urls.preferHttps(resolve(baseUrl, uri))
                             iv = ivHex?.let { hexToBytes(it) }
                         }
-                        else -> return null // SAMPLE-AES 等
+                        else -> {
+                            Diag.log("DL", "HLS：播放列表用 $method 加密（逐样本加密 / 多为 DRM），暂不支持")
+                            return null
+                        }
                     }
                 }
-                l.startsWith("#EXT-X-MAP") -> return null // fMP4 分片不支持
+                l.startsWith("#EXT-X-MAP:") -> {
+                    val uri = Regex("URI=\"([^\"]+)\"").find(l)?.groupValues?.get(1) ?: continue
+                    val br = Regex("BYTERANGE=\"([^\"]+)\"").find(l)?.groupValues?.get(1)
+                    init = InitSeg(Urls.preferHttps(resolve(baseUrl, uri)), parseRange(br))
+                }
+                l.startsWith("#EXT-X-BYTERANGE:") -> {
+                    val v = l.substringAfter(':').trim()
+                    val len = v.substringBefore('@').trim().toLongOrNull() ?: return null
+                    val off = if (v.contains('@')) v.substringAfter('@').trim().toLongOrNull() ?: 0L else lastRangeEnd
+                    pendingRange = ByteRange(len, off)
+                }
                 l.startsWith("#") -> Unit
                 else -> {
-                    if (segs.size >= MAX_SEGMENTS) return null
+                    if (segs.size >= MAX_SEGMENTS) {
+                        Diag.log("DL", "HLS：分片超过 $MAX_SEGMENTS，放弃")
+                        return null
+                    }
+                    val range = pendingRange
+                    if (range != null) {
+                        lastRangeEnd = range.offset + range.length
+                        pendingRange = null
+                    }
                     segs.add(
                         Seg(
                             url = Urls.preferHttps(resolve(baseUrl, l)),
                             keyUri = keyUri,
                             iv = iv,
                             seq = seqBase + segs.size,
+                            range = range,
                         )
                     )
                 }
             }
         }
-        return segs
+        return Plan(init, segs)
     }
 
     private fun pickVariant(text: String, baseUrl: String): String? {
@@ -148,6 +190,14 @@ object HlsDownloader {
             }
         }
         return best
+    }
+
+    private fun parseRange(s: String?): ByteRange? {
+        if (s.isNullOrBlank()) return null
+        val parts = s.trim().split('@')
+        val len = parts[0].trim().toLongOrNull() ?: return null
+        val off = parts.getOrNull(1)?.trim()?.toLongOrNull() ?: 0L
+        return ByteRange(len, off)
     }
 
     private fun resolve(base: String, rel: String): String = try {
@@ -197,12 +247,23 @@ object HlsDownloader {
         null
     }
 
-    private fun bytes(url: String, referer: String): ByteArray? = try {
-        Http.media.newCall(request(url, referer).build()).execute().use { r ->
+    /**
+     * 取字节。带 [range] 时发 `Range` 头；服务器忽略 Range（回 200 整文件）就在本地切出那一段，
+     * 这样同一文件里用 `#EXT-X-BYTERANGE` 切片的 fMP4 也能下。
+     */
+    private fun bytes(url: String, referer: String, range: ByteRange?): ByteArray? = try {
+        val b = request(url, referer)
+        if (range != null) b.header("Range", "bytes=${range.offset}-${range.offset + range.length - 1}")
+        Http.media.newCall(b.build()).execute().use { r ->
             if (!r.isSuccessful) {
                 Diag.log("DL", "HLS 分片 HTTP ${r.code} ${url.take(80)}")
                 null
-            } else r.body?.bytes()
+            } else {
+                val data = r.body?.bytes() ?: return null
+                if (range != null && r.code == 200 && data.size.toLong() >= range.offset + range.length) {
+                    data.copyOfRange(range.offset.toInt(), (range.offset + range.length).toInt())
+                } else data
+            }
         }
     } catch (e: Exception) {
         Diag.log("DL", "HLS 分片异常: ${e.message}")

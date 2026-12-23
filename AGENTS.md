@@ -4,7 +4,7 @@
 
 ## 改代码前先读
 
-- `docs/PITFALLS.md`：33 条已踩过的坑（a_bogus、Set-Cookie、tplv 签名、`watermark=1`、小红书 UA / `xsec_token`、公众号 `/640`→`/0` 与图集三份地址、明文流量策略、微博 `/large/` 改写与实况包装层、检查更新的签名校验、知乎 zse-ck 挑战、通用网页嗅探与 HLS 拼片…），每条都写了「怎么验证」。
+- `docs/PITFALLS.md`：34 条已踩过的坑（a_bogus、Set-Cookie、tplv 签名、`watermark=1`、小红书 UA / `xsec_token`、公众号 `/640`→`/0` 与图集三份地址、明文流量策略、微博 `/large/` 改写与实况包装层、检查更新的签名校验、知乎 zse-ck 挑战、通用网页嗅探与 HLS 拼片、SAMPLE-AES 不支持…），每条都写了「怎么验证」。
 - `docs/ARCH.md`：分层结构、每个文件管什么、加新平台要改哪几处。
 - `README.md`：对外说明与已支持平台。
 
@@ -82,8 +82,8 @@
 - 抓法（`WebSniffParser`）：隐藏 WebView（UA_MOBILE）打开页面 → `shouldInterceptRequest` 记 URL（后台线程，用 ConcurrentHashMap）；`onPageFinished` 再 `evaluateJavascript` 问 `<video>/<source>` + `performance` 资源；页面完成后 6s 收网、总超时 25s
 - 只有 `.m3u8`（`hls=true`）与 `.mp4/.m4v/.mov/.webm/.flv/.mkv` 算视频；`.ts` 分片、图片、`blob:`、`data:` 一律不抓
 - Referer：`MediaItem.referer`（页面地址）。`Downloader.downloadOne` 用 `item.referer.ifBlank { platform.referer }`，空就不加该头
-- 下载：`Downloader.download` 看到 `item.hls` → `downloadHls` → `HlsDownloader.fetchToTemp`（master 选最高 BANDWIDTH → 逐片 → AES-128 可解 → 拼 `.ts`）→ 存 `Movies/网页下载/<名字>.ts`（`video/mp2t`）→ 删临时文件
-- `HlsDownloader` 遇到 `SAMPLE-AES` / `#EXT-X-MAP`（fMP4）返回 null（日志写明），**不要**假装成功
+- 下载：`Downloader.download` 看到 `item.hls` → `downloadHls` → `HlsDownloader.fetchToTemp`（master 选最高 BANDWIDTH → 逐片 → AES-128 可解）→ 返回 `Output(file, ext, mime)`：TS 分片存 `.ts`/`video/mp2t`，**fMP4（`#EXT-X-MAP`）存 `.mp4`/`video/mp4`**；**`#EXT-X-BYTERANGE` 发 Range，回 200 就本地切片** → 删临时文件
+- `HlsDownloader` 遇到 `SAMPLE-AES`（逐样本加密 / DRM）或 AES-128 缺 key URI → 返回 null（日志写明），**不要**硬解也**不要**假装成功；fMP4（`#EXT-X-MAP`）已支持，不再是「不支持」
 - 剪贴板自动读取**没加**通用链接（只认已知平台域名），通用网页要手动粘贴
 - 验证：`node research/web_sniff_probe.js`（kindOf 用例 + 公开 TS 测试流 master→变体→分片→0x47）
 

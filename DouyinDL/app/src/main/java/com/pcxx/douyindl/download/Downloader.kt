@@ -75,27 +75,28 @@ class Downloader(private val context: Context) {
     }
 
     /**
-     * HLS（m3u8）：下分片 → 拼成 .ts 临时文件 → 存相册 `Movies/<album>/<名字>.ts`。
-     * 通用网页嗅探抓到的 m3u8 走这里；分片解析 / AES 解密见 [HlsDownloader]。
+     * HLS（m3u8）：下分片 → 拼成临时文件 → 存相册 `Movies/<album>/<名字>.<ext>`。
+     * TS 分片存 `.ts`（`video/mp2t`）；fMP4 分片（`#EXT-X-MAP`）存 `.mp4`（`video/mp4`）。
+     * 分片解析 / AES-128 解密 / BYTERANGE 见 [HlsDownloader]。
      */
     private fun downloadHls(item: MediaItem, platform: Platform, baseName: String): Boolean {
         val ref = item.referer.ifBlank { platform.referer }
-        val tmp = HlsDownloader.fetchToTemp(context, Urls.preferHttps(item.url), ref)
-        if (tmp == null) {
+        val out = HlsDownloader.fetchToTemp(context, Urls.preferHttps(item.url), ref)
+        if (out == null) {
             Diag.log("DL", "HLS 下载失败：$baseName")
             return false
         }
         return try {
-            val ok = tmp.inputStream().use {
-                saveToGallery(it, "$baseName.ts", "video/mp2t", true, platform)
+            val ok = out.file.inputStream().use {
+                saveToGallery(it, "$baseName.${out.ext}", out.mime, true, platform)
             }
-            Diag.log("DL", if (ok) "HLS 已保存 $baseName.ts" else "HLS 写入相册失败 $baseName")
+            Diag.log("DL", if (ok) "HLS 已保存 $baseName.${out.ext}" else "HLS 写入相册失败 $baseName")
             ok
         } catch (e: Exception) {
             Diag.log("DL", "HLS 保存异常: ${e.message}")
             false
         } finally {
-            tmp.delete()
+            out.file.delete()
         }
     }
 

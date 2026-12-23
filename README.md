@@ -3,7 +3,7 @@
 把**抖音 / 小红书 / 微信公众号 / 微博**里的图文、视频无水印内容存到手机相册；知乎专栏文章可提取标题 + 正文文本一键复制。复制分享链接 → 打开 App → 解析 → 保存，全程不需要电脑。
 
 - 包名 `com.pcxx.douyindl`（沿用旧名，可覆盖安装旧版）
-- 当前版本 **v1.8.0**（新增「通用网页视频」嗅探）；安装包：`DouyinDL-APK/无水印下载_v1.8.0.apk`
+- 当前版本 **v1.9.0**（HLS 补强：fMP4 / BYTERANGE）；安装包：`DouyinDL-APK/无水印下载_v1.9.0.apk`
 
 ---
 
@@ -95,7 +95,7 @@ WebView 以 PC UA 加载 `www.douyin.com/video/{id}` → document-start 注入 h
 ```
 AGENTS.md            给 AI / 协作者的硬规则（改代码前先读）
 docs/ARCH.md         架构导读：分层、数据流、平台差异
-docs/PITFALLS.md     33 条已踩过的坑，每条带「怎么验证」
+docs/PITFALLS.md     34 条已踩过的坑，每条带「怎么验证」
 docs/TESTING.md      验证记录（含未验证清单）
 scripts/check.ps1    一条命令：构建 + 产物校验 + 验签 + 版本号
 scripts/release.ps1  发版：构建 → 生成 update.json → push → 建 GitHub Release → 上传 APK + update.json
@@ -153,5 +153,6 @@ C:\Users\Public\dltc\gradle\gradle-8.7\bin\gradle.bat assembleRelease
 4. **人类检测**：抖音偶尔弹安全验证，会自动展开网页并延长等待到 3 分钟；验证一次后 cookie 落盘。
 5. **小红书实况照片**：导出的是「静态图 + 动态部分地址」，动态部分能否在相册里按实况播放未单独验证。
 6. **微博水印**：账号若开启平台图片水印（明星号常见），水印已烧进原图，本工具无法去除；不带水印的账号不受影响。
-7. **知乎只支持专栏文章**（`zhuanlan.zhihu.com/p/{id}`）：回答页 / 个人主页不认；只出文本，不提取文章里的图片；纯 HTTP 会被 zse-ck 挑战拦（403），走 WebView 自动过挑战。
-8. 需要网络，无离线能力；仅限个人学习与备份公开内容，请勿用于商业用途或传播他人作品。
+7. **HLS 加密**：AES-128 可解；`SAMPLE-AES`（逐样本加密 / DRM）不支持——日志会写原因，保存会报失败；fMP4（`#EXT-X-MAP`）与 BYTERANGE 已支持。
+8. **知乎只支持专栏文章**（`zhuanlan.zhihu.com/p/{id}`）：回答页 / 个人主页不认；只出文本，不提取文章里的图片；纯 HTTP 会被 zse-ck 挑战拦（403），走 WebView 自动过挑战。
+9. 需要网络，无离线能力；仅限个人学习与备份公开内容，请勿用于商业用途或传播他人作品。

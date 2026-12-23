@@ -39,7 +39,7 @@ core/         基础设施
 
 download/
   Downloader        候选地址按序重试 + Content-Type 定扩展名 + 写 MediaStore（<album> 子目录）
-  HlsDownloader     m3u8 → 最高码率变体 → 分片（AES-128 可解）→ 拼 .ts
+  HlsDownloader     m3u8 → 最高码率变体 → 分片（AES-128 可解；fMP4/BYTERANGE 可拼）→ .ts 或 .mp4
 
 update/
   Updater           检查更新：GitHub Releases releases/latest → 比版本名 → 下载 APK → 签名/版本号校验
@@ -107,7 +107,7 @@ Downloader ──> MediaStore：Pictures|Movies/<Platform.album>
 **通用网页视频**（v1.8.0，`platform/web/`，兜底）：
 - 入口：`Platforms.resolveAll` 先让专属解析器认领 URL，剩下的才给 `Platform.WEB`
 - 抓法：WebView `shouldInterceptRequest` + `onPageFinished` 的 JS 探针；只抓 m3u8 与 mp4 系，不抓 .ts 分片
-- 下载：`MediaItem.hls` → `HlsDownloader` 拼 `.ts`；`MediaItem.referer` = 页面地址（Downloader 优先用它）
+- 下载：`MediaItem.hls` → `HlsDownloader` 拼 `.ts`（TS 分片）或 `.mp4`（fMP4）；`MediaItem.referer` = 页面地址（Downloader 优先用它）
 - 已知抓不到：blob(MSE)、DRM、需要点播放才发请求的页面
 
 ## 关键设计取舍

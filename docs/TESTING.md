@@ -428,3 +428,33 @@
 - ⚠️ 很多站点的播放器要用户点一下「播放」才开始请求 → 6 秒嗅探窗口可能啥都拦不到（会报解析失败）
 - ⚠️ 页面不是视频（普通文章）也会进通用嗅探 → 15 秒左右报解析失败（正常）
 - ⚠️ 剪贴板自动读取**没有**加通用链接（只认已知平台域名）——通用链接要手动粘贴
+
+## v1.9.0 HLS 补强：fMP4（EXT-X-MAP）+ BYTERANGE 支持；SAMPLE-AES 明确报不支持 · 2026-12-23 · lead
+
+### 做了什么
+
+- `HlsDownloader` 重写解析：`parsePlaylist` 状态机同时处理 `#EXT-X-KEY`(AES-128) / `#EXT-X-MAP` / `#EXT-X-BYTERANGE`，
+  返回 `Plan(init, segs)`；`fetchToTemp` 返回 `Output(file, ext, mime)`：
+  - TS 分片 → `.ts` / `video/mp2t`（同 v1.8.0）
+  - **fMP4 分片（有 `#EXT-X-MAP`）→ 先写初始化段，再拼分片 → `.mp4` / `video/mp4`**（以前是直接失败）
+  - **`#EXT-X-BYTERANGE`** → 请求带 `Range`；服务器回 206 直接用，回 200 整文件则在本地切 `[off, off+len)`
+  - `METHOD=SAMPLE-AES / SAMPLE-AES-CTR / SAMPLE-AES-CENC` → 返回 null，Diag 写「用 xxx 加密（逐样本 / 多为 DRM），暂不支持」；
+    AES-128 缺 key URI 同样返回 null
+- `Downloader.downloadHls` 用 `Output.ext / mime` 存相册（不再写死 .ts）
+- 版本 `versionCode 13 / versionName 1.9.0`；APK `无水印下载_v1.9.0.apk`
+
+### 验证（本机，未上真机）
+
+- `pwsh -File scripts/check.ps1 -Publish` 退出码 0；验签通过；`versionCode=13 versionName=1.9.0`
+- `node research/hls_fmp4_probe.js`（Apple 公开 fMP4 示例流 `img_bipbop_adv_example_fmp4`）：
+  - master → 最高码率变体 `v9/prog_index.m3u8` → 解析到 `EXT-X-MAP URI=main.mp4 BYTERANGE=721@0`、100 个 BYTERANGE 分片
+  - Range 请求：初始化段 HTTP 206 / 721B / 第 4 字节起 `ftyp`；分片 1 = 5874288B（206）；分片 2 = 5863101B（206）
+  - init + 分片1 + 分片2 拼接 = 11738110B，含 `ftyp` / `moov` / `moof` ✓
+- 旧 TS 流回归：`node research/web_sniff_probe.js` 仍然通过（64 片 / 0x47）
+
+### 未验证
+
+- ⚠️ **真机没跑**（v1.9.0 未装）；fMP4 拼出来的 `.mp4` 能否在相册直接播 / 缩略图是否正常
+- ⚠️ 服务器忽略 Range 回 200 的本地切片分支只有代码，没有实网样本
+- ⚠️ AES-128 真实加密流仍然没有样本（只有代码）
+- ⚠️ SAMPLE-AES / DRM 流：按设计**不支持**，只会日志里写原因、界面「保存失败 1 项」（未读界面提示）
