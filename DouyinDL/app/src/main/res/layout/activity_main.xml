@@ -141,6 +141,17 @@
                 android:layout_weight="1"
                 android:text="@string/status_idle"
                 android:textSize="13sp" />
+
+            <!-- 下载中才出现：取消当前所有下载任务 -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnCancelDownload"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:text="@string/btn_cancel_download"
+                android:textSize="13sp"
+                android:visibility="gone" />
         </LinearLayout>
 
         <LinearLayout

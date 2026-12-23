@@ -73,4 +73,8 @@
     <string name="toast_update_download_fail">下载失败：%1$s</string>
     <string name="toast_update_install_fail">无法调起系统安装界面：%1$s</string>
     <string name="toast_update_installing">下载完成，正在调起安装…</string>
+    <!-- 下载去重 / 取消 -->
+    <string name="btn_cancel_download">取消下载</string>
+    <string name="toast_download_busy">正在下载中，请稍候…</string>
+    <string name="status_download_cancelled">已取消下载（此前已保存 %1$d 项）</string>
 </resources>

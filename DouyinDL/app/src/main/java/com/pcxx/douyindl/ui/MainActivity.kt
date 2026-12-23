@@ -22,11 +22,15 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.pcxx.douyindl.R
 import com.pcxx.douyindl.core.Diag
 import com.pcxx.douyindl.databinding.ActivityMainBinding
+import com.pcxx.douyindl.download.DownloadCalls
 import com.pcxx.douyindl.download.Downloader
 import com.pcxx.douyindl.model.MediaPost
 import com.pcxx.douyindl.platform.Platforms
 import com.pcxx.douyindl.update.Updater
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -56,6 +60,12 @@ class MainActivity : AppCompatActivity() {
 
     /** 已下载待安装的 APK：去「允许安装未知应用」设置页授权回来后自动接着装 */
     private var pendingInstallApk: File? = null
+
+    /** 正在下载的条目 key（"post.id#index"）——防连点 / 重复点造成同一条目并发重复下载 */
+    private val savingKeys = mutableSetOf<String>()
+
+    /** 正在跑的下载协程（「取消下载」时 job.cancel()） */
+    private val downloadJobs = mutableSetOf<Job>()
 
     private val permLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -87,6 +97,7 @@ class MainActivity : AppCompatActivity() {
         b.btnCopyRaw.setOnClickListener { copyRawJson() }
         b.cbDebug.setOnCheckedChangeListener { _, checked -> applyDebugMode(checked) }
         b.btnCheckUpdate.setOnClickListener { checkUpdate() }
+        b.btnCancelDownload.setOnClickListener { cancelDownloads() }
         b.tvSubtitle.text = getString(R.string.app_subtitle) + " · v" + currentVersionName()
 
         Diag.sink = { runOnUiThread { renderDebug() } }
@@ -339,17 +350,45 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- 下载 ----------------
 
-    private fun savePost(post: MediaPost) {
-        ensureStorage {
-            lifecycleScope.launch {
-                val items = post.items
-                if (items.isEmpty()) return@launch
-                setStatus(getString(R.string.toast_saving, items.size), busy = true)
+    private fun keyOf(post: MediaPost, index: Int): String = "${post.id}#$index"
 
-                var ok = 0
-                items.forEachIndexed { i, item ->
+    /** 有下载在跑才显示「取消下载」 */
+    private fun updateDownloadingUi() {
+        b.btnCancelDownload.visibility = if (savingKeys.isNotEmpty()) View.VISIBLE else View.GONE
+    }
+
+    /** 「取消下载」：取消所有在飞的 HTTP 请求 + cancel 下载协程（循环里靠 ensureActive 退出） */
+    private fun cancelDownloads() {
+        if (savingKeys.isEmpty()) return
+        Diag.log("DL", "用户取消下载（进行中 ${savingKeys.size} 项）")
+        DownloadCalls.cancelAll()
+        downloadJobs.forEach { it.cancel() }
+    }
+
+    /**
+     * 下载若干条（「全部保存」= 该作品所有还没在下的条目；点单个 = 只下那一条）。
+     *
+     * 去重：进这里就**同步**把 key 写进 [savingKeys]（主线程），第二次连点看到的 key 已存在
+     * → 直接 toast「正在下载中」，不会再起一条下载。
+     */
+    private fun startDownload(post: MediaPost, indexes: List<Int>) {
+        val items = post.items
+        val todo = indexes.filter { it in items.indices && keyOf(post, it) !in savingKeys }
+        if (todo.isEmpty()) {
+            toast(getString(R.string.toast_download_busy))
+            return
+        }
+        todo.forEach { savingKeys.add(keyOf(post, it)) }
+        setStatus(getString(R.string.toast_saving, todo.size), busy = true)
+        updateDownloadingUi()
+
+        val job = lifecycleScope.launch {
+            var ok = 0
+            var cancelled = false
+            try {
+                for (i in todo) {
                     adapter.setItemSaving(post, i, true)
-                    val r = downloader.download(item, post.platform, buildName(post, i))
+                    val r = downloader.download(items[i], post.platform, buildName(post, i))
                     adapter.setItemSaving(post, i, false)
                     if (r) {
                         adapter.setItemSaved(post, i)
@@ -357,32 +396,36 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         Diag.log("DL", "第 ${i + 1} 项失败")
                     }
+                    ensureActive() // 被「取消下载」cancel 了就在这里抛 CancellationException
                 }
-
-                setStatus(
-                    if (ok == items.size) getString(R.string.toast_saved, ok, post.platform.album)
-                    else getString(R.string.toast_save_fail, items.size - ok),
-                    busy = false
-                )
+            } catch (e: CancellationException) {
+                cancelled = true
+                throw e
+            } finally {
+                todo.forEach {
+                    adapter.setItemSaving(post, it, false)
+                    savingKeys.remove(keyOf(post, it))
+                }
+                updateDownloadingUi()
+                if (cancelled) setStatus(getString(R.string.status_download_cancelled, ok), busy = false)
             }
+            setStatus(
+                if (ok == todo.size) getString(R.string.toast_saved, ok, post.platform.album)
+                else getString(R.string.toast_save_fail, todo.size - ok),
+                busy = false
+            )
         }
+        downloadJobs.add(job)
+        job.invokeOnCompletion { downloadJobs.remove(job) }
+    }
+
+    private fun savePost(post: MediaPost) {
+        ensureStorage { startDownload(post, post.items.indices.toList()) }
     }
 
     private fun saveOne(post: MediaPost, index: Int) {
         if (index !in post.items.indices) return
-        ensureStorage {
-            lifecycleScope.launch {
-                adapter.setItemSaving(post, index, true)
-                val ok = downloader.download(post.items[index], post.platform, buildName(post, index))
-                adapter.setItemSaving(post, index, false)
-                if (ok) adapter.setItemSaved(post, index)
-                setStatus(
-                    if (ok) getString(R.string.toast_saved, 1, post.platform.album)
-                    else getString(R.string.toast_save_fail, 1),
-                    busy = false
-                )
-            }
-        }
+        ensureStorage { startDownload(post, listOf(index)) }
     }
 
     private fun buildName(post: MediaPost, index: Int): String {

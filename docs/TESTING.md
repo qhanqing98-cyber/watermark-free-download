@@ -499,3 +499,27 @@
 
 - ⚠️ 真机复现没做：重试能否救回来、HTTP/1.1 降级是否被该 CDN 接受，要等用户装 v1.9.2 后再试同一条链接
 - ⚠️ 只覆盖了 HLS 分片 / 播放列表；普通单文件下载仍是一次失败即换候选（没有同 URL 重试）——用户没遇到，未改
+
+## v1.10.0 下载去重（连点不重复）+ 取消下载 · 2026-12-23 · lead
+
+### 做了什么
+
+- 用户反馈：① 同一条目连点会重复下载；② 下载中不能取消
+- 去重：`MainActivity.savingKeys`（`"post.id#index"`）在主线程同步占位；`startDownload(post, indexes)` 按未占位的条目起任务，
+  空 → toast「正在下载中，请稍候…」；「全部保存」与点单个都走它（旧的 `savePost`/`saveOne` 里的循环删掉）
+- 取消：新增 `download/DownloadCalls.kt`（登记在飞 OkHttp Call，`cancelAll()` 一次性 cancel）+ `downloadJobs` 统一 `job.cancel()`；
+  `Downloader.download` 与 `HlsDownloader.fetchToTemp(..., isCancelled)` 在候选 / 分片 / 重试前检查取消；
+  `statusBox` 加 `btnCancelDownload`（「取消下载」，有下载时才显示）；取消后状态「已取消下载（此前已保存 N 项）」
+- strings：`btn_cancel_download` / `toast_download_busy` / `status_download_cancelled`
+- 版本 `versionCode 16 / versionName 1.10.0`；APK `无水印下载_v1.10.0.apk`
+
+### 验证
+
+- `pwsh -File scripts/check.ps1 -Publish` 退出码 0；验签通过；`versionCode=16 versionName=1.10.0`
+- 真机没跑（`adb devices` 空）
+
+### 未验证
+
+- ⚠️ 真机：连点是否真的只下一份；点「取消下载」是否立刻停（OkHttp cancel 应让 `execute` 立刻抛）；相册无半截残留
+- ⚠️ 取消 HLS 下载时临时文件是否删干净
+- ⚠️ 「取消下载」按钮只在 `savingKeys` 非空时显示——解析中（非下载）不显示，未验证不影响布局

@@ -40,9 +40,15 @@ object HlsDownloader {
     private class InitSeg(val url: String, val range: ByteRange?)
     private class Plan(val init: InitSeg?, val segs: List<Seg>)
 
-    fun fetchToTemp(context: Context, url: String, referer: String): Output? {
+    fun fetchToTemp(
+        context: Context,
+        url: String,
+        referer: String,
+        /** 用户点了「取消下载」：每片 / 每次重试前问一下，true 就尽快失败退出（临时文件会被删） */
+        isCancelled: () -> Boolean = { false },
+    ): Output? {
         return try {
-            var text = get(url, referer) ?: return null
+            var text = get(url, referer, isCancelled) ?: return null
             if (text.contains("#EXT-X-STREAM-INF")) {
                 val variant = pickVariant(text, url)
                 if (variant == null) {
@@ -50,7 +56,7 @@ object HlsDownloader {
                     return null
                 }
                 Diag.log("DL", "HLS：选最高码率变体 ${variant.take(90)}")
-                text = get(variant, referer) ?: return null
+                text = get(variant, referer, isCancelled) ?: return null
             }
             val plan = parsePlaylist(text, url) ?: return null
             if (plan.segs.isEmpty()) {
@@ -68,14 +74,16 @@ object HlsDownloader {
             try {
                 out.outputStream().use { fos ->
                     plan.init?.let { init ->
-                        val head = bytes(init.url, referer, init.range) ?: throw IOException("fMP4 初始化段下载失败")
+                        if (isCancelled()) throw IOException("已取消")
+                        val head = bytes(init.url, referer, init.range, isCancelled) ?: throw IOException("fMP4 初始化段下载失败")
                         fos.write(head)
                     }
                     for ((i, s) in plan.segs.withIndex()) {
-                        val data = bytes(s.url, referer, s.range) ?: throw IOException("第 ${i + 1} 个分片下载失败")
+                        if (isCancelled()) throw IOException("已取消")
+                        val data = bytes(s.url, referer, s.range, isCancelled) ?: throw IOException("第 ${i + 1} 个分片下载失败")
                         val plain: ByteArray = if (s.keyUri == null) data else {
                             if (keyUri != s.keyUri) {
-                                key = bytes(s.keyUri, referer, null) ?: throw IOException("AES key 下载失败")
+                                key = bytes(s.keyUri, referer, null, isCancelled) ?: throw IOException("AES key 下载失败")
                                 keyUri = s.keyUri
                             }
                             aesDecrypt(data, key ?: throw IOException("AES key 为空"), s.iv ?: seqIv(s.seq))
@@ -249,16 +257,18 @@ object HlsDownloader {
      * 连接池里复用的 h2 连接已失效（NAT 超时 / 对端关流）、CDN 对单连接限速、
      * 服务器要求退回 HTTP/1.1（HTTP_1_1_REQUIRED）都会这样。**换一条新连接重试通常就好**。
      */
-    private fun get(url: String, referer: String): String? {
+    private fun get(url: String, referer: String, isCancelled: () -> Boolean): String? {
         var last = ""
         for (attempt in 1..3) {
+            if (isCancelled()) return null
             try {
                 val client = if (attempt == 1) Http.media else http11
-                client.newCall(request(url, referer).build()).execute().use { r ->
+                DownloadCalls.execute(client, request(url, referer).build()).use { r ->
                     if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
                     return r.body?.string() ?: throw IOException("响应为空")
                 }
             } catch (e: Exception) {
+                if (isCancelled()) return null
                 last = e.message ?: e.javaClass.simpleName
                 Diag.log("DL", "HLS 播放列表第 $attempt 次失败：$last")
                 Http.media.connectionPool.evictAll()
@@ -274,12 +284,14 @@ object HlsDownloader {
      * 这样同一文件里用 `#EXT-X-BYTERANGE` 切片的 fMP4 也能下。
      * 第 2、3 次重试会清空连接池并改走 HTTP/1.1（见 [get] 注释里的 stream was reset）。
      */
-    private fun bytes(url: String, referer: String, range: ByteRange?): ByteArray? {
+    private fun bytes(url: String, referer: String, range: ByteRange?, isCancelled: () -> Boolean): ByteArray? {
         var last = ""
         for (attempt in 1..3) {
+            if (isCancelled()) return null
             try {
-                return bytesOnce(url, referer, range, forceHttp11 = attempt > 1)
+                return bytesOnce(url, referer, range, forceHttp11 = attempt > 1, isCancelled = isCancelled)
             } catch (e: Exception) {
+                if (isCancelled()) return null
                 last = e.message ?: e.javaClass.simpleName
                 Diag.log("DL", "HLS 分片第 $attempt 次失败：$last ${url.take(70)}")
                 Http.media.connectionPool.evictAll()
@@ -290,15 +302,31 @@ object HlsDownloader {
         return null
     }
 
-    private fun bytesOnce(url: String, referer: String, range: ByteRange?, forceHttp11: Boolean): ByteArray {
+    private fun bytesOnce(
+        url: String,
+        referer: String,
+        range: ByteRange?,
+        forceHttp11: Boolean,
+        isCancelled: () -> Boolean,
+    ): ByteArray {
         val b = request(url, referer)
         if (range != null) b.header("Range", "bytes=${range.offset}-${range.offset + range.length - 1}")
         val client = if (forceHttp11) http11 else Http.media
-        client.newCall(b.build()).execute().use { r ->
+        DownloadCalls.execute(client, b.build()).use { r ->
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
             val body = r.body ?: throw IOException("响应为空")
             val declared = body.contentLength()
-            val data = body.bytes()
+            // 边读边看取消：大分片读一半用户点了取消也能尽快退出
+            val buf = java.io.ByteArrayOutputStream()
+            val input = body.byteStream()
+            val chunk = ByteArray(64 * 1024)
+            while (true) {
+                if (isCancelled()) throw IOException("已取消")
+                val n = input.read(chunk)
+                if (n < 0) break
+                buf.write(chunk, 0, n)
+            }
+            val data = buf.toByteArray()
             // 响应声明了长度就核对：chunked 断流时 OkHttp 可能把 EOF 当正常结束 → 防「假成功」
             if (declared > 0 && data.size.toLong() != declared) {
                 throw IOException("字节数不符 ${data.size}/$declared")

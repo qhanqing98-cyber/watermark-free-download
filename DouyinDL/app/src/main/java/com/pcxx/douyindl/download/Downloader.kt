@@ -13,7 +13,9 @@ import com.pcxx.douyindl.model.MediaItem
 import com.pcxx.douyindl.model.MediaKind
 import com.pcxx.douyindl.model.Platform
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
@@ -38,8 +40,12 @@ class Downloader(private val context: Context) {
         platform: Platform,
         baseName: String,
     ): Boolean = withContext(Dispatchers.IO) {
+        // 取消：MainActivity 点了「取消下载」会把本协程 job.cancel() + DownloadCalls.cancelAll()
+        val job = coroutineContext[Job]
+        val isCancelled: () -> Boolean = { job?.isActive == false }
+
         // HLS（m3u8）：不是单文件，走分片下载 + 拼接
-        if (item.hls) return@withContext downloadHls(item, platform, baseName)
+        if (item.hls) return@withContext downloadHls(item, platform, baseName, isCancelled)
 
         // http 一律升级成 https：App 禁用了明文流量，http 地址在 Android 9+ 会被直接拦掉
         val attempts = item.attempts.map { Urls.preferHttps(it) }.distinct()
@@ -47,6 +53,10 @@ class Downloader(private val context: Context) {
 
         var ok = false
         for ((i, url) in attempts.withIndex()) {
+            if (isCancelled()) {
+                Diag.log("DL", "已取消：$baseName")
+                return@withContext false
+            }
             if (downloadOne(url, baseName, platform, item.kind == MediaKind.VIDEO, item.ext, item.referer)) {
                 if (i > 0) Diag.log("DL", "第 ${i + 1} 个候选成功")
                 ok = true
@@ -55,9 +65,11 @@ class Downloader(private val context: Context) {
             Diag.log("DL", "第 ${i + 1}/${attempts.size} 个候选失败")
         }
         if (!ok) {
+            if (isCancelled()) { Diag.log("DL", "已取消：$baseName"); return@withContext false }
             Diag.log("DL", "全部 ${attempts.size} 个候选都失败：$baseName")
             return@withContext false
         }
+        if (isCancelled()) return@withContext false
 
         // ★ 实况：静态图存好后再补动态部分
         if (item.liveUrl.isNotBlank()) {
@@ -79,9 +91,14 @@ class Downloader(private val context: Context) {
      * TS 分片存 `.ts`（`video/mp2t`）；fMP4 分片（`#EXT-X-MAP`）存 `.mp4`（`video/mp4`）。
      * 分片解析 / AES-128 解密 / BYTERANGE 见 [HlsDownloader]。
      */
-    private fun downloadHls(item: MediaItem, platform: Platform, baseName: String): Boolean {
+    private fun downloadHls(
+        item: MediaItem,
+        platform: Platform,
+        baseName: String,
+        isCancelled: () -> Boolean,
+    ): Boolean {
         val ref = item.referer.ifBlank { platform.referer }
-        val out = HlsDownloader.fetchToTemp(context, Urls.preferHttps(item.url), ref)
+        val out = HlsDownloader.fetchToTemp(context, Urls.preferHttps(item.url), ref, isCancelled)
         if (out == null) {
             Diag.log("DL", "HLS 下载失败：$baseName")
             return false
@@ -121,7 +138,7 @@ class Downloader(private val context: Context) {
         if (ref.isNotBlank()) builder.header("Referer", ref)
         val req = builder.build()
 
-        Http.media.newCall(req).execute().use { resp ->
+        DownloadCalls.execute(Http.media, req).use { resp ->
             if (!resp.isSuccessful) {
                 Diag.log("DL", "HTTP ${resp.code} ${url.take(80)}")
                 false

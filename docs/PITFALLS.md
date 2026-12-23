@@ -444,3 +444,23 @@ page_info.media_info.stream_url    = 同目录的低清版本
 - 日志：`HLS 分片第 1 次失败：stream was reset: …` → 重试成功就继续；`HLS 分片 3 次都失败：…` 才整单失败
 - 怎么验证：`check.ps1` 退出码 0；**真机复现没做**（要一个会重置 h2 stream 的 CDN 才能复现）
 - 代码位置：`download/HlsDownloader.kt` 的 `http11` / `get()` / `bytes()` / `bytesOnce()`
+
+## 37. 连点导致重复下载 + 下载不能取消：占位要去重，取消要 Call.cancel()
+
+- 重复下载的根因：`savePost` / `saveOne` 每次点击都 `lifecycleScope.launch` 一条新循环，**没有「这个条目正在下载」的标记** →
+  同一条目被并发下两遍（MediaStore 出现两条同名）
+- 修：`MainActivity.savingKeys`（key = `"post.id#index"`）在**主线程同步**占位（不是进协程才加，否则连点两次都看到空集合）；
+  已占位的跳过；全在下载 → toast「正在下载中，请稍候…」；「全部保存」只下还没在下的条目
+- 取消：OkHttp 的 `execute()` 阻塞，**协程 cancel 打断不了阻塞线程** → 必须 `Call.cancel()`
+  （`DownloadCalls.execute()` 登记所有在飞的 call → `DownloadCalls.cancelAll()` 逐个 cancel，execute 立刻抛 IOException("Canceled")）；
+  同时 `downloadJobs.forEach { it.cancel() }`，循环里 `ensureActive()` 退出；`Downloader.download` 用
+  `coroutineContext[Job]?.isActive == false` 得到 `isCancelled` 传给 `HlsDownloader.fetchToTemp(..., isCancelled)`
+  （每片 / 每次重试前检查 → HLS 临时文件走 `catch { out.delete() }`）
+- 取消后：`finally` 清 `savingKeys`、收起「取消下载」按钮、状态改成「已取消下载（此前已保存 N 项）」；
+  已经写了半截的东西由 v1.9.1 的清理逻辑删掉；取消后可重新点下载
+- 取消按钮：`statusBox` 里的 `btnCancelDownload`，只有 `savingKeys` 非空（`updateDownloadingUi()`）才显示
+- 怎么验证：`check.ps1` 退出码 0；真机没跑（没连设备）——测法：点「全部保存」立刻再点（应 toast「正在下载中」、相册只有一份）；
+  下载中点「取消下载」→ 状态变「已取消下载」、相册无残留、再点能下
+- 代码位置：`ui/MainActivity.kt` 的 `startDownload / savePost / saveOne / cancelDownloads / updateDownloadingUi`、
+  `download/DownloadCalls.kt`、`download/Downloader.kt`（`isCancelled`）、`download/HlsDownloader.kt`（`fetchToTemp(..., isCancelled)`）、
+  `res/layout/activity_main.xml` 的 `btnCancelDownload`
