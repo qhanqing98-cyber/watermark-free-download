@@ -4,6 +4,8 @@ import android.content.Context
 import com.pcxx.douyindl.core.Diag
 import com.pcxx.douyindl.core.Http
 import com.pcxx.douyindl.core.Urls
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
@@ -226,6 +228,11 @@ object HlsDownloader {
 
     // ---------------- 网络 ----------------
 
+    /** 第 2 次起改用：只走 HTTP/1.1（HTTP/2 的 `stream was reset` 多半来自复用连接 / 对端限流 / 要求降级） */
+    private val http11: OkHttpClient by lazy {
+        Http.media.newBuilder().protocols(listOf(Protocol.HTTP_1_1)).build()
+    }
+
     private fun request(url: String, referer: String): Request.Builder {
         val b = Request.Builder()
             .url(url)
@@ -235,45 +242,70 @@ object HlsDownloader {
         return b
     }
 
-    private fun get(url: String, referer: String): String? = try {
-        Http.media.newCall(request(url, referer).build()).execute().use { r ->
-            if (!r.isSuccessful) {
-                Diag.log("DL", "HLS HTTP ${r.code} ${url.take(80)}")
-                null
-            } else r.body?.string()
+    /**
+     * 拉播放列表（带重试）。
+     *
+     * 「stream was reset」是 OkHttp 的 HTTP/2 流被对端 / 中间设备重置（StreamResetException）：
+     * 连接池里复用的 h2 连接已失效（NAT 超时 / 对端关流）、CDN 对单连接限速、
+     * 服务器要求退回 HTTP/1.1（HTTP_1_1_REQUIRED）都会这样。**换一条新连接重试通常就好**。
+     */
+    private fun get(url: String, referer: String): String? {
+        var last = ""
+        for (attempt in 1..3) {
+            try {
+                val client = if (attempt == 1) Http.media else http11
+                client.newCall(request(url, referer).build()).execute().use { r ->
+                    if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+                    return r.body?.string() ?: throw IOException("响应为空")
+                }
+            } catch (e: Exception) {
+                last = e.message ?: e.javaClass.simpleName
+                Diag.log("DL", "HLS 播放列表第 $attempt 次失败：$last")
+                Http.media.connectionPool.evictAll()
+                if (attempt < 3) Thread.sleep(400L * attempt)
+            }
         }
-    } catch (e: Exception) {
-        Diag.log("DL", "HLS 拉取异常: ${e.message}")
-        null
+        Diag.log("DL", "HLS 播放列表 3 次都失败：$last ${url.take(80)}")
+        return null
     }
 
     /**
-     * 取字节。带 [range] 时发 `Range` 头；服务器忽略 Range（回 200 整文件）就在本地切出那一段，
+     * 取分片字节（带重试）。带 [range] 时发 `Range` 头；服务器忽略 Range（回 200 整文件）就在本地切出那一段，
      * 这样同一文件里用 `#EXT-X-BYTERANGE` 切片的 fMP4 也能下。
+     * 第 2、3 次重试会清空连接池并改走 HTTP/1.1（见 [get] 注释里的 stream was reset）。
      */
-    private fun bytes(url: String, referer: String, range: ByteRange?): ByteArray? = try {
-        val b = request(url, referer)
-        if (range != null) b.header("Range", "bytes=${range.offset}-${range.offset + range.length - 1}")
-        Http.media.newCall(b.build()).execute().use { r ->
-            if (!r.isSuccessful) {
-                Diag.log("DL", "HLS 分片 HTTP ${r.code} ${url.take(80)}")
-                null
-            } else {
-                val body = r.body ?: return null
-                val declared = body.contentLength()
-                val data = body.bytes()
-                // 响应声明了长度就核对：chunked 断流时 OkHttp 可能把 EOF 当正常结束 → 防「假成功」
-                if (declared > 0 && data.size.toLong() != declared) {
-                    Diag.log("DL", "HLS 分片字节数不符（${data.size}/$declared），丢弃 ${url.take(80)}")
-                    return null
-                }
-                if (range != null && r.code == 200 && data.size.toLong() >= range.offset + range.length) {
-                    data.copyOfRange(range.offset.toInt(), (range.offset + range.length).toInt())
-                } else data
+    private fun bytes(url: String, referer: String, range: ByteRange?): ByteArray? {
+        var last = ""
+        for (attempt in 1..3) {
+            try {
+                return bytesOnce(url, referer, range, forceHttp11 = attempt > 1)
+            } catch (e: Exception) {
+                last = e.message ?: e.javaClass.simpleName
+                Diag.log("DL", "HLS 分片第 $attempt 次失败：$last ${url.take(70)}")
+                Http.media.connectionPool.evictAll()
+                if (attempt < 3) Thread.sleep(400L * attempt)
             }
         }
-    } catch (e: Exception) {
-        Diag.log("DL", "HLS 分片异常: ${e.message}")
-        null
+        Diag.log("DL", "HLS 分片 3 次都失败：$last ${url.take(80)}")
+        return null
+    }
+
+    private fun bytesOnce(url: String, referer: String, range: ByteRange?, forceHttp11: Boolean): ByteArray {
+        val b = request(url, referer)
+        if (range != null) b.header("Range", "bytes=${range.offset}-${range.offset + range.length - 1}")
+        val client = if (forceHttp11) http11 else Http.media
+        client.newCall(b.build()).execute().use { r ->
+            if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+            val body = r.body ?: throw IOException("响应为空")
+            val declared = body.contentLength()
+            val data = body.bytes()
+            // 响应声明了长度就核对：chunked 断流时 OkHttp 可能把 EOF 当正常结束 → 防「假成功」
+            if (declared > 0 && data.size.toLong() != declared) {
+                throw IOException("字节数不符 ${data.size}/$declared")
+            }
+            return if (range != null && r.code == 200 && data.size.toLong() >= range.offset + range.length) {
+                data.copyOfRange(range.offset.toInt(), (range.offset + range.length).toInt())
+            } else data
+        }
     }
 }

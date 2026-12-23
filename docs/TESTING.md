@@ -480,3 +480,22 @@
 - ⚠️ 「Content-Length 不符」分支没有真实样本（只有代码）
 - ⚠️ Android 9 及以下的 `saveViaFile` 路径没跑
 - ⚠️ 启动清 cacheDir 的日志没在真机 logcat 核对
+
+## v1.9.2 HLS 分片「stream was reset」重试 · 2026-12-23 · lead
+
+### 做了什么
+
+- 用户真机日志：`[DL] HLS 分片异常: stream was reset`（OkHttp `StreamResetException`，HTTP/2 流被重置）
+- `HlsDownloader` 的 `bytes()` / `get()` 加 3 次重试：第 1 次照旧 `Http.media`，失败 `connectionPool.evictAll()`，
+  第 2、3 次走 `http11` 客户端（只 HTTP/1.1），间隔 400 / 800ms；日志区分「第 N 次失败」与「3 次都失败」
+- 版本 `versionCode 15 / versionName 1.9.2`；APK `无水印下载_v1.9.2.apk`
+
+### 验证
+
+- `pwsh -File scripts/check.ps1 -Publish` 退出码 0；验签通过；`versionCode=15 versionName=1.9.2`
+- 未做真机复现（需要会重置 h2 stream 的 CDN 才能复现）
+
+### 未验证
+
+- ⚠️ 真机复现没做：重试能否救回来、HTTP/1.1 降级是否被该 CDN 接受，要等用户装 v1.9.2 后再试同一条链接
+- ⚠️ 只覆盖了 HLS 分片 / 播放列表；普通单文件下载仍是一次失败即换候选（没有同 URL 重试）——用户没遇到，未改

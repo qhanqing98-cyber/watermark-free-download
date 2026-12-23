@@ -431,3 +431,16 @@ page_info.media_info.stream_url    = 同目录的低清版本
   `HlsDownloader.bytes()` 的每个分片也核对（`declared > 0` 才比；OkHttp 透明解压 gzip 时 contentLength 是 -1 → 不核对）
 - 怎么验证：代码审查 + `check.ps1` 退出码 0；**真机断网复现没做**（测法：下载中点飞行模式，看相册无残留、重新下载正常）
 - 代码位置：`download/Downloader.kt`（`saveViaMediaStore` / `saveViaFile` / `saveToGallery(expectedLength)`）、`download/HlsDownloader.kt` `bytes()`、`App.kt` `onCreate()`
+
+## 36. HLS 分片「stream was reset」：HTTP/2 的流被对端重置，换连接重试就好
+
+- 日志 `[DL] HLS 分片异常: stream was reset: CANCEL`（v1.9.1 及以前一出错整单失败；v1.9.2 起是「第 N 次失败」）→
+  OkHttp 的 `StreamResetException`：HTTP/2 单条 stream 被对端 / 中间设备 RST 掉了
+- 常见原因：连接池里复用的 h2 连接已失效（NAT 超时 / 对端关流 / WiFi↔蜂窝切换）、CDN 对单连接限速、
+  服务器要求退回 HTTP/1.1（`HTTP_1_1_REQUIRED`）。**和加密 / 嗅探无关**
+- v1.9.2：`HlsDownloader.bytes()` / `get()` 每次请求 3 次重试——第 1 次用 `Http.media`；失败后
+  `Http.media.connectionPool.evictAll()` 清连接池，第 2、3 次改走 `http11`
+  （`Http.media.newBuilder().protocols(listOf(Protocol.HTTP_1_1)).build()`），间隔 400 / 800ms
+- 日志：`HLS 分片第 1 次失败：stream was reset: …` → 重试成功就继续；`HLS 分片 3 次都失败：…` 才整单失败
+- 怎么验证：`check.ps1` 退出码 0；**真机复现没做**（要一个会重置 h2 stream 的 CDN 才能复现）
+- 代码位置：`download/HlsDownloader.kt` 的 `http11` / `get()` / `bytes()` / `bytesOnce()`
