@@ -464,3 +464,21 @@ page_info.media_info.stream_url    = 同目录的低清版本
 - 代码位置：`ui/MainActivity.kt` 的 `startDownload / savePost / saveOne / cancelDownloads / updateDownloadingUi`、
   `download/DownloadCalls.kt`、`download/Downloader.kt`（`isCancelled`）、`download/HlsDownloader.kt`（`fetchToTemp(..., isCancelled)`）、
   `res/layout/activity_main.xml` 的 `btnCancelDownload`
+
+## 38. 后台下载任务队列：DownloadQueue 单工人协程 + DownloadService 前台服务（dataSync）
+
+- `download/DownloadQueue.kt`（object，进程内单例）：`pending: ArrayDeque<Task>` + `running: Task?` + 一个 `runLoop` 工人协程
+  （`CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)`；`Downloader.download` 内部自己 `withContext(IO)`）→ **一次只下一条**
+- `Task(key = "postId#index", post, index, baseName, item, platform)`，`state: QUEUED / RUNNING / DONE / FAILED / CANCELLED`
+- 入队去重：`enqueue()` 跳过已在排队/在下的 key，返回 0 → 界面 toast「正在下载中」；不同作品、不同条目可混着排
+- 取消：`cancelAll()` → 等待中的直接标 CANCELLED；`DownloadCalls.cancelAll()` 打断 OkHttp；`worker?.cancel()` → `withContext` 抛 CE；
+  `finally` 里把 running 标 CANCELLED 并 `cancelledInRound++`
+- **后台**：队列非空时 `DownloadService.start()`（`ContextCompat.startForegroundService`）→ 通知栏（标题「正在下载」、
+  文本 `DownloadQueue.statusText()` =「正在下载：已完成 x / 共 y 项」、动作「取消下载」= `ACTION_CANCEL` → `cancelAll()`）；
+  队列空 → `stopService`；每次 `emitTask/emitQueue` 后 `DownloadService.refresh()` 刷新通知
+- manifest：`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`（Android 14+ 必须）、`POST_NOTIFICATIONS`（13+ 运行时权限，
+  拒绝也不崩，只是通知栏看不到）；`<service … android:foregroundServiceType="dataSync" />`；`exported="false"`
+- ⚠️ 改 manifest 用整段替换时别把 `<activity android:exported="true">` 丢了（这次写脚本差点丢，已补回，构建后要对着 manifest 复查）
+- **没做持久化**：进程被杀 → 队列清空，没有断点续传
+- 怎么验证：`check.ps1` 退出码 0；真机没跑
+- 代码位置：`download/DownloadQueue.kt`、`download/DownloadService.kt`、`MainActivity.queueListener / startDownload / cancelDownloads`、`AndroidManifest.xml`

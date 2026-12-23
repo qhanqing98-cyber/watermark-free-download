@@ -40,6 +40,8 @@ core/         基础设施
 download/
   Downloader        候选地址按序重试 + Content-Type 定扩展名 + 写 MediaStore（<album> 子目录）
   HlsDownloader     m3u8 → 最高码率变体 → 分片（AES-128 可解；fMP4/BYTERANGE 可拼）→ .ts 或 .mp4
+  DownloadQueue     进程内下载队列（单例）：FIFO 一次一条、去重、取消、本轮计数；界面靠 Listener 同步状态
+  DownloadService   前台服务（foregroundServiceType=dataSync）：通知栏「正在下载 x/y」+「取消下载」；队列空即停
 
 update/
   Updater           检查更新：GitHub Releases releases/latest → 比版本名 → 下载 APK → 签名/版本号校验

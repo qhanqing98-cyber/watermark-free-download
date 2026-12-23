@@ -523,3 +523,26 @@
 - ⚠️ 真机：连点是否真的只下一份；点「取消下载」是否立刻停（OkHttp cancel 应让 `execute` 立刻抛）；相册无半截残留
 - ⚠️ 取消 HLS 下载时临时文件是否删干净
 - ⚠️ 「取消下载」按钮只在 `savingKeys` 非空时显示——解析中（非下载）不显示，未验证不影响布局
+
+## v1.11.0 后台下载任务队列（DownloadQueue + 前台服务通知） · 2026-12-23 · lead
+
+### 做了什么
+
+- 新增 `download/DownloadQueue.kt`：进程内单例队列，**一次下一条**（FIFO），`enqueue` 去重、`cancelAll` 取消、`statusText/summaryText` 文案
+- 新增 `download/DownloadService.kt`：队列活跃期间的前台服务（`dataSync`），通知栏进度 + 「取消下载」动作
+- `MainActivity`：删掉自己的 `savingKeys / downloadJobs / startDownload 循环`，改走 `DownloadQueue`；
+  `queueListener` 把任务状态同步到九宫格 / 状态行 / 「取消下载」按钮；Android 13+ 首次下载请求通知权限
+- manifest：`FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_DATA_SYNC` / `POST_NOTIFICATIONS` + `<service … foregroundServiceType="dataSync">`
+- strings：`status_download_progress` / `status_download_done` / `notif_channel_name` / `notif_channel_desc` / `notif_download_title`
+- 版本 `versionCode 17 / versionName 1.11.0`；APK `无水印下载_v1.11.0.apk`
+
+### 验证
+
+- `pwsh -File scripts/check.ps1 -Publish` 退出码 0；验签通过；`versionCode=17 versionName=1.11.0`
+
+### 未验证（真机没连）
+
+- ⚠️ 前台服务能否起来（Android 14+ 需要 `dataSync` 类型 + 权限，已声明；真机没跑）；通知栏进度是否刷新；通知栏「取消下载」是否生效
+- ⚠️ 切后台 / 锁屏后下载是否继续（前台服务的目的）；Android 13+ 拒绝通知权限时是否仍能下（预期：能下但无通知）
+- ⚠️ 连点 / 不同作品混排入队的实际顺序；取消后状态文案
+- ⚠️ 进程被杀 → 队列清空（**没做持久化**）；没做断点续传

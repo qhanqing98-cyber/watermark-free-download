@@ -22,15 +22,11 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.pcxx.douyindl.R
 import com.pcxx.douyindl.core.Diag
 import com.pcxx.douyindl.databinding.ActivityMainBinding
-import com.pcxx.douyindl.download.DownloadCalls
-import com.pcxx.douyindl.download.Downloader
+import com.pcxx.douyindl.download.DownloadQueue
 import com.pcxx.douyindl.model.MediaPost
 import com.pcxx.douyindl.platform.Platforms
 import com.pcxx.douyindl.update.Updater
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -44,7 +40,6 @@ import java.io.File
 class MainActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityMainBinding
-    private lateinit var downloader: Downloader
     private lateinit var adapter: PostAdapter
 
     private var pendingAction: (() -> Unit)? = null
@@ -61,11 +56,33 @@ class MainActivity : AppCompatActivity() {
     /** 已下载待安装的 APK：去「允许安装未知应用」设置页授权回来后自动接着装 */
     private var pendingInstallApk: File? = null
 
-    /** 正在下载的条目 key（"post.id#index"）——防连点 / 重复点造成同一条目并发重复下载 */
-    private val savingKeys = mutableSetOf<String>()
+    /** Android 13+ 通知权限：拒绝也不影响下载（只是看不到通知栏进度），不拦流程 */
+    private val notifPermLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* 允许与否都继续 */ }
 
-    /** 正在跑的下载协程（「取消下载」时 job.cancel()） */
-    private val downloadJobs = mutableSetOf<Job>()
+    /** 下载队列的界面回调：把任务状态同步到九宫格 + 状态行（主线程） */
+    private val queueListener = object : DownloadQueue.Listener {
+        override fun onTaskChanged(task: DownloadQueue.Task) {
+            when (task.state) {
+                DownloadQueue.State.RUNNING -> adapter.setItemSaving(task.post, task.index, true)
+                DownloadQueue.State.DONE -> {
+                    adapter.setItemSaving(task.post, task.index, false)
+                    adapter.setItemSaved(task.post, task.index)
+                }
+                else -> adapter.setItemSaving(task.post, task.index, false)
+            }
+        }
+
+        override fun onQueueChanged(queued: Int, running: Boolean) {
+            val active = queued > 0 || running
+            b.btnCancelDownload.visibility = if (active) View.VISIBLE else View.GONE
+            if (active) {
+                setStatus(DownloadQueue.statusText(this@MainActivity), busy = true)
+            } else {
+                setStatus(DownloadQueue.summaryText(this@MainActivity), busy = false)
+            }
+        }
+    }
 
     private val permLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -80,7 +97,6 @@ class MainActivity : AppCompatActivity() {
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
 
-        downloader = Downloader(this)
         adapter = PostAdapter(
             onSaveAll = { post -> savePost(post) },
             onSaveOne = { post, index -> saveOne(post, index) },
@@ -98,6 +114,7 @@ class MainActivity : AppCompatActivity() {
         b.cbDebug.setOnCheckedChangeListener { _, checked -> applyDebugMode(checked) }
         b.btnCheckUpdate.setOnClickListener { checkUpdate() }
         b.btnCancelDownload.setOnClickListener { cancelDownloads() }
+        DownloadQueue.listener = queueListener
         b.tvSubtitle.text = getString(R.string.app_subtitle) + " · v" + currentVersionName()
 
         Diag.sink = { runOnUiThread { renderDebug() } }
@@ -105,6 +122,11 @@ class MainActivity : AppCompatActivity() {
 
         // 冷启动：优先用外部传入的分享内容，其次读剪贴板
         if (!handleIntent(intent)) readClipboard(auto = true)
+    }
+
+    override fun onDestroy() {
+        if (DownloadQueue.listener === queueListener) DownloadQueue.listener = null
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -350,73 +372,34 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- 下载 ----------------
 
-    private fun keyOf(post: MediaPost, index: Int): String = "${post.id}#$index"
-
-    /** 有下载在跑才显示「取消下载」 */
-    private fun updateDownloadingUi() {
-        b.btnCancelDownload.visibility = if (savingKeys.isNotEmpty()) View.VISIBLE else View.GONE
-    }
-
-    /** 「取消下载」：取消所有在飞的 HTTP 请求 + cancel 下载协程（循环里靠 ensureActive 退出） */
+    /** 「取消下载」：清掉排队 + 打断进行中的请求（见 [DownloadQueue.cancelAll]） */
     private fun cancelDownloads() {
-        if (savingKeys.isEmpty()) return
-        Diag.log("DL", "用户取消下载（进行中 ${savingKeys.size} 项）")
-        DownloadCalls.cancelAll()
-        downloadJobs.forEach { it.cancel() }
+        if (!DownloadQueue.isActive) return
+        Diag.log("DL", "用户点「取消下载」")
+        DownloadQueue.cancelAll()
     }
 
     /**
-     * 下载若干条（「全部保存」= 该作品所有还没在下的条目；点单个 = 只下那一条）。
+     * 下载若干条（「全部保存」= 该作品所有条目；点单个 = 只下那一条）→ 统一进 [DownloadQueue] 排队。
      *
-     * 去重：进这里就**同步**把 key 写进 [savingKeys]（主线程），第二次连点看到的 key 已存在
-     * → 直接 toast「正在下载中」，不会再起一条下载。
+     * 去重：已在队列 / 正在下载的条目 [DownloadQueue.enqueue] 会跳过；返回 0 = 全在下载中 → toast。
      */
     private fun startDownload(post: MediaPost, indexes: List<Int>) {
-        val items = post.items
-        val todo = indexes.filter { it in items.indices && keyOf(post, it) !in savingKeys }
-        if (todo.isEmpty()) {
+        val n = DownloadQueue.enqueue(this, post, indexes) { p, i -> buildName(p, i) }
+        if (n == 0) {
             toast(getString(R.string.toast_download_busy))
             return
         }
-        todo.forEach { savingKeys.add(keyOf(post, it)) }
-        setStatus(getString(R.string.toast_saving, todo.size), busy = true)
-        updateDownloadingUi()
+        ensureNotificationPermission()
+    }
 
-        val job = lifecycleScope.launch {
-            var ok = 0
-            var cancelled = false
-            try {
-                for (i in todo) {
-                    adapter.setItemSaving(post, i, true)
-                    val r = downloader.download(items[i], post.platform, buildName(post, i))
-                    adapter.setItemSaving(post, i, false)
-                    if (r) {
-                        adapter.setItemSaved(post, i)
-                        ok++
-                    } else {
-                        Diag.log("DL", "第 ${i + 1} 项失败")
-                    }
-                    ensureActive() // 被「取消下载」cancel 了就在这里抛 CancellationException
-                }
-            } catch (e: CancellationException) {
-                cancelled = true
-                throw e
-            } finally {
-                todo.forEach {
-                    adapter.setItemSaving(post, it, false)
-                    savingKeys.remove(keyOf(post, it))
-                }
-                updateDownloadingUi()
-                if (cancelled) setStatus(getString(R.string.status_download_cancelled, ok), busy = false)
-            }
-            setStatus(
-                if (ok == todo.size) getString(R.string.toast_saved, ok, post.platform.album)
-                else getString(R.string.toast_save_fail, todo.size - ok),
-                busy = false
-            )
+    /** Android 13+ 首次下载时请求通知权限（前台服务的进度通知）；拒绝也不影响下载 */
+    private fun ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
         }
-        downloadJobs.add(job)
-        job.invokeOnCompletion { downloadJobs.remove(job) }
     }
 
     private fun savePost(post: MediaPost) {

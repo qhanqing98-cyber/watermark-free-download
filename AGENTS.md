@@ -4,7 +4,7 @@
 
 ## 改代码前先读
 
-- `docs/PITFALLS.md`：37 条已踩过的坑（a_bogus、Set-Cookie、tplv 签名、`watermark=1`、小红书 UA / `xsec_token`、公众号 `/640`→`/0` 与图集三份地址、明文流量策略、微博 `/large/` 改写与实况包装层、检查更新的签名校验、知乎 zse-ck 挑战、通用网页嗅探与 HLS 拼片、SAMPLE-AES 不支持…），每条都写了「怎么验证」。
+- `docs/PITFALLS.md`：38 条已踩过的坑（a_bogus、Set-Cookie、tplv 签名、`watermark=1`、小红书 UA / `xsec_token`、公众号 `/640`→`/0` 与图集三份地址、明文流量策略、微博 `/large/` 改写与实况包装层、检查更新的签名校验、知乎 zse-ck 挑战、通用网页嗅探与 HLS 拼片、SAMPLE-AES 不支持…），每条都写了「怎么验证」。
 - `docs/ARCH.md`：分层结构、每个文件管什么、加新平台要改哪几处。
 - `README.md`：对外说明与已支持平台。
 
@@ -86,6 +86,14 @@
 - `HlsDownloader` 遇到 `SAMPLE-AES`（逐样本加密 / DRM）或 AES-128 缺 key URI → 返回 null（日志写明），**不要**硬解也**不要**假装成功；fMP4（`#EXT-X-MAP`）已支持，不再是「不支持」
 - 剪贴板自动读取**没加**通用链接（只认已知平台域名），通用网页要手动粘贴
 - 验证：`node research/web_sniff_probe.js`（kindOf 用例 + 公开 TS 测试流 master→变体→分片→0x47）
+
+## 下载队列 / 后台（download/DownloadQueue + DownloadService）
+
+- `DownloadQueue`（object）：`pending` 队列 + 一条 `runLoop` 工人协程，**一次只下一条**；`Task.key = "postId#index"`；`enqueue` 去重（返回 0 → 界面 toast「正在下载中」）；`cancelAll` 清排队 + `DownloadCalls.cancelAll()` + `worker.cancel()`
+- 界面不再自己起下载协程：`MainActivity.startDownload → DownloadQueue.enqueue(...)`；`DownloadQueue.listener` 回调任务状态（RUNNING/DONE/FAILED/CANCELLED）→ 九宫格 + 状态行 + 「取消下载」按钮
+- `DownloadService` 前台服务（`foregroundServiceType="dataSync"`，manifest 要 `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_DATA_SYNC` + `POST_NOTIFICATIONS`）：队列活跃时 `start`，通知栏进度 + `ACTION_CANCEL` → `cancelAll()`；队列空 `stop`；`refresh()` 刷新通知
+- Android 13+ 首次下载请求 `POST_NOTIFICATIONS`（拒绝不影响下载，只是没通知）
+- **不持久化**：进程被杀队列即丢，没有断点续传（别写成「支持后台续传」）
 
 ## 加一个新平台（标准动作）
 

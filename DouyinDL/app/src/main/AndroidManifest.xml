@@ -9,6 +9,10 @@
         android:maxSdkVersion="28" />
     <!-- 应用内检查更新后调起系统安装界面（Android 8+ 需要在设置里允许「安装未知应用」） -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 下载队列的前台服务（切后台 / 锁屏继续下）+ 通知栏进度（Android 13+ 通知要运行时权限） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".App"
@@ -33,6 +37,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- 下载队列的前台服务：切后台 / 锁屏也能继续下，通知栏显示进度 + 取消 -->
+        <service
+            android:name=".download.DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <activity
             android:name=".ui.MainActivity"
