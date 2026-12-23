@@ -349,3 +349,41 @@
 - ⚠️ Android 8 / 9（API 26–28）分支：`GET_SIGNATURES` / `versionCode: Int` 没跑过
 - 建议验证路径：装 `无水印下载_v1.6.0.apk` → 点右上角「检查更新」→ 应弹「发现新版本 v1.6.1」（说明文字就是 notes）
   →「立即更新」→ 授权 → 安装 → 打开后副标题应显示 `· v1.6.1` → 再点「检查更新」应提示「已是最新版本 v1.6.1」
+
+## v1.7.0 新增「知乎专栏文章」平台（只出文本）· 2026-12-23 · lead
+
+### 做了什么
+
+- 新增平台枚举 `ZHIHU("zhihu", "知乎", "知乎下载", "https://www.zhihu.com/")`，`platform/zhihu/` 三个文件：
+  - `ZhihuLinkResolver`：只认 `https://zhuanlan.zhihu.com/p/{id}`（含不带 scheme / 带 `share_code` `utm_psn` 参数的分享文案），
+    也支持无 scheme 的裸域名；`question/…/answer/…` 回答页不认
+  - `ZhihuParser`：**WebView（JS 开，UA_PC）** 加载文章页 → 等 DOM 出现 `.Post-RichTextContainer` →
+    `evaluateJavascript` 读 `innerText`（标题 `h1.Post-Title`、作者 `.AuthorInfo-name`）→ 取不到就 1.2s 后重取、每 4 次 reload、
+    12s 还没拿到就 `onNeedVerify` 把网页露出来、总超时拉到 150s；成功 / 超时后 `stopLoading` + `removeView` + `destroy`
+  - `ZhihuArticle`：JSON → `MediaPost(id, title, desc=正文全文, author, items=空)`
+- `MediaPost.isText`（items 空且 desc 非空）；`PostAdapter` 拆出 `bindText` / `bindMedia`：
+  知乎卡片显示 作者 / 标题 / 正文（默认收起 4 行，点「展开全文」看全部）/「复制全文」按钮（标题 + 正文进剪贴板，toast 字数）
+- 卡片 meta 文案 `知乎 · 文章`；副标题与输入框提示加上「知乎」；剪贴板自动识别加 `zhuanlan.zhihu.com`；
+  manifest VIEW intent-filter 加 `zhuanlan.zhihu.com`、`www.zhihu.com`
+- 版本 `versionCode 11 / versionName 1.7.0`；APK：`无水印下载_v1.7.0.apk`
+
+### 验证（本机，未上真机）
+
+- `pwsh -File scripts/check.ps1 -Publish` 退出码 0；验签通过；`versionCode=11 versionName=1.7.0`
+- `node research/zh_probe.js`：
+  - 分享文案 → id `2117264340617381184`；3 条不该匹配的（回答页 / 个人主页 / 非数字 id）都不匹配
+  - 实网 `GET https://zhuanlan.zhihu.com/p/2117264340617381184`（桌面 UA）→ **403**、584–650 字节、`zh-zse-ck=true`、`含正文=false`
+  - 本地正文样本：12937 字符 / 392 段
+- 浏览器**未登录**打开文章页，用选择器取到：标题 `h1.Post-Title`、作者 `.AuthorInfo-name`、正文 `.Post-RichTextContainer`（全文，
+  含「一、…十、」十节）——证明「不用登录，但纯 HTTP 过不了挑战」
+- 试过的纯 HTTP 路全部 403（PITFALLS #32）：桌面 / 移动 / 微信 / 百度 / Googlebot UA、全套浏览器头、
+  `www.zhihu.com/api/v4/articles/{id}?include=content`、`api.zhihu.com/articles/{id}`、`zhuanlan.zhihu.com/api/articles/{id}`、
+  `m.zhihu.com/article/{id}`（301 回 www.zhihu.com 首页）
+
+### 未验证
+
+- ⚠️ **真机全流程**：`adb devices` 为空，手机没连；v1.7.0 没在真机上跑过
+- ⚠️ WebView 里 zse-ck 挑战能不能**自动**放行（浏览器能；WebView 的 UA_PC / 指纹是否被区别对待未知）
+- ⚠️ WebView 里 `.Post-RichTextContainer` 的 `innerText` 是否和桌面一致（比如空行数量、是否夹带「展开」按钮文案）
+- ⚠️ 回答页（`www.zhihu.com/question/…/answer/…`）DOM 不同，没做也不认
+- ⚠️ 文章内图片不提取（用户选的「只要文本」）

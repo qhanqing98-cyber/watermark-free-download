@@ -1,8 +1,8 @@
 <resources>
     <string name="app_name">无水印下载</string>
-    <string name="app_subtitle">抖音 · 小红书 · 公众号 · 微博 无水印解析</string>
+    <string name="app_subtitle">抖音 · 小红书 · 公众号 · 微博 · 知乎 无水印解析</string>
 
-    <string name="hint_input">粘贴抖音 / 小红书 / 公众号 / 微博的链接或文案，可一次粘贴多条</string>
+    <string name="hint_input">粘贴抖音 / 小红书 / 公众号 / 微博 / 知乎的链接或文案，可一次粘贴多条</string>
     <string name="btn_paste">读剪贴板</string>
     <string name="btn_parse">开始解析</string>
 
@@ -19,6 +19,12 @@
     <string name="btn_download_video">下载无水印视频</string>
     <string name="btn_copy_links">复制直链</string>
     <string name="btn_copy_links_all">复制全部直链</string>
+
+    <string name="label_meta_text">%1$s · 文章</string>
+    <string name="btn_copy_text">复制全文</string>
+    <string name="action_expand">展开全文</string>
+    <string name="action_collapse">收起</string>
+    <string name="toast_text_copied">全文已复制（%1$d 字）</string>
 
     <string name="badge_video">视频</string>
     <string name="badge_saved">已存</string>

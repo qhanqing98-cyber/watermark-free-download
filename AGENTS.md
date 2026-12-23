@@ -1,10 +1,10 @@
 # AGENTS.md
 
-**多平台无水印下载** Android App（Kotlin 单模块，包名 `com.pcxx.douyindl`）。个人自用：手机复制分享链接 → 解析 → 存相册。目前支持 **抖音**（WebView 注入 hook 骗页面自己算签名）、**小红书**（纯 HTTP 读页面内嵌 JSON）、**微信公众号**（纯 HTTP 解析服务端渲染的 HTML，含图文文章与图片消息/图集）、**微博**（纯 HTTP 调单条 status 接口，免 cookie）。仓库根下 `research/` 是抓取探针，`DouyinDL/` 是源码，`DouyinDL-APK/` 是交付给手机的安装包。
+**多平台无水印下载** Android App（Kotlin 单模块，包名 `com.pcxx.douyindl`）。个人自用：手机复制分享链接 → 解析 → 存相册。目前支持 **抖音**（WebView 注入 hook 骗页面自己算签名）、**小红书**（纯 HTTP 读页面内嵌 JSON）、**微信公众号**（纯 HTTP 解析服务端渲染的 HTML，含图文文章与图片消息/图集）、**微博**（纯 HTTP 调单条 status 接口，免 cookie）、**知乎**（只支持专栏文章，WebView 过 zse-ck 挑战后读 DOM 取正文，只出文本不出媒体）。仓库根下 `research/` 是抓取探针，`DouyinDL/` 是源码，`DouyinDL-APK/` 是交付给手机的安装包。
 
 ## 改代码前先读
 
-- `docs/PITFALLS.md`：31 条已踩过的坑（a_bogus、Set-Cookie、tplv 签名、`watermark=1`、小红书 UA / `xsec_token`、公众号 `/640`→`/0` 与图集三份地址、明文流量策略、微博 `/large/` 改写与实况包装层、检查更新的签名校验…），每条都写了「怎么验证」。
+- `docs/PITFALLS.md`：32 条已踩过的坑（a_bogus、Set-Cookie、tplv 签名、`watermark=1`、小红书 UA / `xsec_token`、公众号 `/640`→`/0` 与图集三份地址、明文流量策略、微博 `/large/` 改写与实况包装层、检查更新的签名校验、知乎 zse-ck 挑战…），每条都写了「怎么验证」。
 - `docs/ARCH.md`：分层结构、每个文件管什么、加新平台要改哪几处。
 - `README.md`：对外说明与已支持平台。
 
@@ -15,7 +15,7 @@
 - 手敲等价命令（**无 gradle wrapper，没有 `./gradlew`**）：在 `DouyinDL/` 下先设 `JAVA_HOME=C:\Users\Public\dltc\jdk\jdk-17.0.2`、`ANDROID_HOME` 与 `ANDROID_SDK_ROOT=C:\Users\Public\dltc\sdk`、`GRADLE_USER_HOME=C:\Users\Public\dltc\gradle-home`，再跑 `C:\Users\Public\dltc\gradle\gradle-8.7\bin\gradle.bat assembleRelease`
 - 单测：**当前零测试**。要补 `app/src/test/` 用例必须同时加 junit 依赖——先问所有者
 - 纯逻辑验证（解析规则 / JSON 提取）：`node research/xhs_verify_kotlin_logic.js` 等探针，用真实页面样本跑等价算法
-- 真机验收：`C:\Users\Public\dltc\sdk\platform-tools\adb.exe install -r <apk>`，抖音 / 小红书 / 公众号 / 微博各跑一条真实链接
+- 真机验收：`C:\Users\Public\dltc\sdk\platform-tools\adb.exe install -r <apk>`，抖音 / 小红书 / 公众号 / 微博 / 知乎各跑一条真实链接
 - 运行时日志：`adb logcat -s DYDL`，或 App 内「诊断模式」面板（同一份 `Diag` 环形缓冲）。阶段名：`LINK`/`HTTP`/`INIT`/`INJECT`/`HOOK`/`PARSE`/`IMG`/`VID`/`RESULT`/`VERIFY`/`TIMEOUT`/`FALLBACK`/`PAGE`/`DL`/`UPDATE`/`ERROR`
 - 构建产物：`DouyinDL/app/build/outputs/apk/release/app-release.apk`
 
@@ -65,6 +65,17 @@
 - **GitHub 附件名只能是 ASCII**：中文名实测被抹成 `_v1.6.0.apk`，所以 APK 附件用 `watermark-free-download_v{ver}.apk`，`update.json` 固定名
 - 诊断阶段名 `UPDATE`（检查 / 下载 / 校验 / 调起安装）
 
+## 知乎（platform/zhihu/）
+
+- 只支持**专栏文章** `https://zhuanlan.zhihu.com/p/{id}`；回答页 `www.zhihu.com/question/…/answer/…` 不认（没验过 DOM）
+- **纯 HTTP 一律 403**（650 字节挑战页：`<meta id="zh-zse-ck">` + `static.zhihu.com/zse-ck/v4/…js`；换 UA / 全套浏览器头 / `api/v4/articles/{id}` / `m.zhihu.com/article/{id}` 都不行）→ **必须 WebView**（JS 开，UA_PC）
+- **不用登录**：桌面浏览器未登录就能拿全文（页面显示「登录/注册」）——别为此加登录态逻辑
+- 正文取值：`document.querySelector('.Post-RichTextContainer').innerText`；标题 `h1.Post-Title`；作者 `.AuthorInfo-name`（桌面浏览器实测）
+- 403 时 `onPageFinished` 也会触发（只是挑战页）→ 取不到就隔 1.2s 再取，每 4 次 `reload()`；12s 还没拿到就 `onNeedVerify` 把网页露出来并把超时拉到 150s
+- 知乎**只有文本**：`MediaPost.items` 为空、正文放 `desc`（`MediaPost.isText` = items 空且 desc 非空）；卡片走 `PostAdapter.bindText`：正文默认收起 4 行 + 「展开全文」+ 「复制全文」（标题 + 正文进剪贴板）
+- `desc` 不是「摘要」是全文（上万字）；`headline` 用 `title`
+- 不存文件（用户选的）：只有剪贴板
+
 ## 加一个新平台（标准动作）
 
 1. `model/Platform.kt` 加枚举项（id / label / album / referer）
@@ -86,7 +97,7 @@
 
 - 能跑构建：`scripts/check.ps1` 退出码 0，且第 4 步「源码/产物时间一致性」没有 WARN
 - 能看日志：行为变化必须在 `adb logcat -s DYDL` 里有对应 `[阶段]` 行，不写"应该能行"
-- 能真机复现：解析 / 下载链路改动必须 `adb install -r` 后在真机跑真实链接——**改哪个平台就验哪个平台**（抖音、小红书、公众号、微博各一条）
+- 能真机复现：解析 / 下载链路改动必须 `adb install -r` 后在真机跑真实链接——**改哪个平台就验哪个平台**（抖音、小红书、公众号、微博、知乎各一条）
 - 能量化：水印类结论要给「字段 + 抽帧或 MD5 比对」证据（做法见 `research/probe_frames.js`），不写"看起来干净了"
 - 能回滚：一次一个假设、不跨多文件；大改动前提醒所有者先 commit 或开分支
 

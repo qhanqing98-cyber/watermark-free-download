@@ -363,3 +363,22 @@ page_info.media_info.stream_url    = 同目录的低清版本
 
 - 怎么验证：`pwsh -File scripts/release.ps1 -Notes "..."`（发版 + 回读核对）、`node research/upd_verify.js`（版本比较用例 + 不带 token 读 update.json + 下载 APK 比对大小/PK 头）、`Get-FileHash` 比下载回来的 APK 与本地发布包 SHA-256
 - 代码位置：`update/Updater.kt`、`MainActivity.checkUpdate() / downloadUpdate() / installApk()`、`AndroidManifest.xml` 的 provider、`scripts/release.ps1`
+
+## 32. 知乎专栏文章：纯 HTTP 一律 403（zse-ck 挑战页，不是登录墙），只能 WebView 读 DOM
+
+- 直连 `GET https://zhuanlan.zhihu.com/p/{id}` → **403**，响应只有 ~650 字节：
+  `<meta id="zh-zse-ck" content="…">` + `<script src="https://static.zhihu.com/zse-ck/v4/{hash}.js">` 的挑战页
+  （同时 `Set-Cookie: _xsrf=…`）。**不是登录墙**——桌面浏览器未登录（页面右上角「登录/注册」）就能看全文（实测 2026-12）
+- 试过都不行（全部 403）：桌面 / 移动 / 微信 / 百度 / Googlebot UA、带全套浏览器头（Accept-Language / Referer / sec-ch-ua）、
+  `www.zhihu.com/api/v4/articles/{id}?include=content`、`api.zhihu.com/articles/{id}`、`zhuanlan.zhihu.com/api/articles/{id}`、
+  `m.zhihu.com/article/{id}`（301 回 www.zhihu.com 首页）
+- 做法：**WebView（JS 开，UA_PC）加载文章页**，页面自己的 zse-ck 脚本算出 cookie 后放行 → 等 DOM 出现正文 →
+  `evaluateJavascript` 的 `document.querySelector('.Post-RichTextContainer').innerText`（标题 `h1.Post-Title`，作者 `.AuthorInfo-name`）
+- **403 时 `onPageFinished` 也会触发**（拿到的只是挑战页，此时取不到 `.Post-RichTextContainer`）→ 取不到就每 1.2s 再取、
+  每 4 次 `reload()` 一次；12s 还没拿到就 `onNeedVerify` 把网页露出来、总超时拉到 150s（和抖音验证页一个套路）
+- 知乎只有**文本**：`items` 空、全文放 `desc`，`MediaPost.isText`；卡片 `PostAdapter.bindText`（收起 4 行 / 展开 / 复制全文）
+- 只认 `zhuanlan.zhihu.com/p/{id}`；`www.zhihu.com/question/{qid}/answer/{aid}` 回答页 DOM 不同，没验过 → 不认
+
+- 怎么验证：`node research/zh_probe.js`（id 提取用例 + 实网 403 挑战页证据 + 本地正文样本段落数）、
+  浏览器未登录打开文章页检查选择器（`.Post-RichTextContainer` / `h1.Post-Title` / `.AuthorInfo-name`）
+- 代码位置：`platform/zhihu/ZhihuLinkResolver.kt` · `ZhihuParser.kt` · `ZhihuArticle.kt`，`ui/PostAdapter.kt` 的 `bindText`，`MainActivity.copyPostText()`

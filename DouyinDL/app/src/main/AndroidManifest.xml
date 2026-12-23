@@ -74,6 +74,9 @@
                 <data android:scheme="https" android:host="m.weibo.cn" />
                 <data android:scheme="https" android:host="weibo.cn" />
                 <data android:scheme="https" android:host="t.cn" />
+                <!-- 知乎专栏文章（回答页暂不支持） -->
+                <data android:scheme="https" android:host="zhuanlan.zhihu.com" />
+                <data android:scheme="https" android:host="www.zhihu.com" />
             </intent-filter>
         </activity>
     </application>

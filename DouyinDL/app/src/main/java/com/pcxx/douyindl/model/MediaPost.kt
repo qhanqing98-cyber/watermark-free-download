@@ -22,6 +22,9 @@ data class MediaPost(
     /** 图集作品（含「没有视频」的兜底判断，与旧版 isImage 语义一致） */
     val isImage: Boolean get() = images.isNotEmpty() || videos.isEmpty()
 
+    /** 纯文本作品（知乎文章）：没有可下载的媒体，正文在 [desc]，卡片显示正文 +「复制全文」 */
+    val isText: Boolean get() = items.isEmpty() && desc.isNotBlank()
+
     /** 卡片标题：作品标题 > 正文前 40 字 */
     val headline: String
         get() = title.trim().ifBlank { desc.trim().take(40) }.ifBlank { "（无标题）" }

@@ -75,6 +75,7 @@ class MainActivity : AppCompatActivity() {
             onSaveAll = { post -> savePost(post) },
             onSaveOne = { post, index -> saveOne(post, index) },
             onCopyLinks = { post -> copyLinks(post) },
+            onCopyText = { post -> copyPostText(post) },
         )
         b.rvPosts.layoutManager = LinearLayoutManager(this)
         b.rvPosts.adapter = adapter
@@ -327,7 +328,8 @@ class MainActivity : AppCompatActivity() {
         val looksLikeLink = text.contains("douyin.com") || text.contains("iesdouyin.com") ||
             text.contains("xiaohongshu.com") || text.contains("xhslink") ||
             text.contains("mp.weixin.qq.com") ||
-            text.contains("weibo.com") || text.contains("weibo.cn") || text.contains("t.cn")
+            text.contains("weibo.com") || text.contains("weibo.cn") || text.contains("t.cn") ||
+            text.contains("zhuanlan.zhihu.com")
         if (auto && !looksLikeLink) return
 
         b.etInput.setText(text)
@@ -412,6 +414,20 @@ class MainActivity : AppCompatActivity() {
         if (text.isBlank()) return
         setClipboard("links", text)
         toast(getString(R.string.toast_copied))
+    }
+
+    /** 纯文本作品（知乎文章）：把「标题 + 正文」复制到剪贴板 */
+    private fun copyPostText(post: MediaPost) {
+        val text = buildString {
+            if (post.title.isNotBlank()) append(post.title).append("\n\n")
+            append(post.desc)
+        }.trim()
+        if (text.isBlank()) {
+            toast(getString(R.string.toast_no_raw))
+            return
+        }
+        setClipboard("text", text)
+        toast(getString(R.string.toast_text_copied, text.length))
     }
 
     /** 把最近一次捕获到的原始数据复制到剪贴板，便于反馈字段结构 */

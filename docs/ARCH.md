@@ -21,11 +21,13 @@ platform/     平台接入层
   xhs/              XhsLinkResolver · XhsHtmlParser（纯 HTTP + WebView 兜底）· XhsNote（JSON→模型）
   wechat/           WechatLinkResolver · WechatParser（纯 HTTP）· WechatArticle（HTML→模型）
   weibo/            WeiboLinkResolver · WeiboParser（纯 HTTP，免 cookie）· WeiboStatus（JSON→模型）
+  zhihu/            ZhihuLinkResolver · ZhihuParser（WebView 过 zse-ck 挑战）· ZhihuArticle（DOM 文本→模型）
 
 model/        平台无关模型
   Platform          枚举：id / label / album（相册子目录）/ referer
   MediaItem         kind(IMAGE|VIDEO) + url + candidates + 尺寸
   MediaPost         platform + id + 标题 / 作者 / cover + items + rawJson
+  MediaPost.isText  纯文本作品（知乎文章）：items 为空、正文在 desc
 
 core/         基础设施
   Diag              三路日志（logcat / 环形缓冲 / 界面回调），阶段名大写
@@ -61,6 +63,9 @@ Platforms.parseAll 逐条：
             A 图文文章：抠 js_content 区块 → <img> 的 data-src → /640 换 /0
             B 图片消息：抠 picture_page_info_list 数组 → 每项取 original_info 原图（弃 watermark_info）
             → WechatArticle.parse（无 WebView、无 cookie、无签名）
+   └─ 知乎 ZhihuParser：WebView(PC UA) 加载 zhuanlan.zhihu.com/p/{id}
+            → 403 zse-ck 挑战页由页面脚本自动放行 → evaluateJavascript 读 .Post-RichTextContainer.innerText
+            → ZhihuArticle：标题 h1.Post-Title / 作者 .AuthorInfo-name / 正文全文 → items 为空，isText=true
    └─ 微博 WeiboParser：GET m.weibo.cn/statuses/show?id={mblogid|mid}
             → 单条接口**免 cookie**；视频取 page_info.media_info.stream_url_hd
             → 图片取 pics[]（large → original → url 兼容顺序，未实测）
@@ -85,6 +90,13 @@ Downloader ──> MediaStore：Pictures|Movies/<Platform.album>
 | 视频 | `play_addr` 系，`download_addr` 带水印 | `media.stream.h264[].masterUrl`（已实测） | ❌ 不支持（腾讯视频 iframe） | `page_info.media_info.stream_url_hd`（带 Expires，需立即下载） |
 | 实况 | — | `imageList[].livePhoto`（downloader 存 `_live`） | — | `live_photo_video_data[pid].usid` → 包装层（直连 .mov 403） |
 | 人工验证 | 有（滑块），需展开网页 | 目前未见 | 无 | 无 |
+
+**知乎**单独一列（v1.7.0，只出文本）：
+- 数据来源：**必须 WebView**（纯 HTTP 全是 403 zse-ck 挑战页），页面放行后 `evaluateJavascript` 读 `.Post-RichTextContainer` 的 innerText
+- 鉴权：**不用登录**（未登录桌面浏览器就能看全文）
+- 产出：**没有媒体** → `items` 空、正文全文在 `desc`、`isText=true`；卡片显示 正文（默认收起 4 行）+「展开全文」+「复制全文」
+- 耗时：5–15 秒（要等页面脚本解挑战 + DOM 渲染）
+- 只认 `zhuanlan.zhihu.com/p/{id}`；回答页 / 个人主页不认
 
 ## 关键设计取舍
 
