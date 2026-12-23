@@ -33,7 +33,7 @@ $tag = "v$vn"
 $apk = Join-Path $root "DouyinDL-APK\无水印下载_v$vn.apk"
 $assetName = "watermark-free-download_v$vn.apk"
 
-function Step($msg) { Write-Host "[$script:step] $msg" -ForegroundColor Cyan }
+function Step($msg) { $script:step++; Write-Host "[$script:step] $msg" -ForegroundColor Cyan }
 function Die($msg) { Write-Host "[FAIL] $msg" -ForegroundColor Red; exit 1 }
 $script:step = 0
 

@@ -1,8 +1,8 @@
-// 复刻 update/Updater.kt 的解析 / 版本比较逻辑，并对真实 GitHub Releases 做一次实网校验。
+// 复刻 update/Updater.kt 的解析 / 版本比较逻辑，并对真实 update.json 做一次实网校验。
 // 用法: node research/upd_verify.js
 const REPO = 'qhanqing98-cyber/watermark-free-download'
 const UA = 'wushuiyin-update-check' // 与 Updater.UA 一致
-const LATEST = `https://api.github.com/repos/${REPO}/releases/latest`
+const UPDATE_URL = `https://github.com/${REPO}/releases/latest/download/update.json`
 
 function versionParts(s) {
   return s.trim().replace(/^[vV]/, '').split('-')[0].split('+')[0]
@@ -16,6 +16,10 @@ function isNewer(remote, current) {
     if (x !== y) return x > y
   }
   return false
+}
+// 等价于 Updater.hasUpdate：有 versionCode 就先比它
+function hasUpdate(info, curCode, curName) {
+  return info.versionCode > 0 ? info.versionCode > curCode : isNewer(info.versionName, curName)
 }
 
 const cases = [
@@ -37,28 +41,31 @@ console.log(bad === 0 ? '版本比较用例全部通过' : `版本比较有 ${ba
 process.exitCode = bad === 0 ? 0 : 1
 
 ;(async () => {
-  const resp = await fetch(LATEST, {
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': UA },
-  })
-  console.log(`\nGET ${LATEST}\n  -> HTTP ${resp.status} rate-remaining=${resp.headers.get('x-ratelimit-remaining')}`)
-  if (!resp.ok) { console.log('  !! 非 200，Updater.fetchLatest 会抛 HTTP ' + resp.status); return }
-  const json = await resp.json()
-  // 与 Updater.fetchLatest 同一套字段读取
-  const tag = String(json.tag_name || '').trim().replace(/^[vV]/, '')
-  const assets = Array.isArray(json.assets) ? json.assets : []
-  const apk = assets.find(a => String(a.name || '').toLowerCase().endsWith('.apk'))
-  console.log(`  tag_name=${json.tag_name} -> versionName=${tag}`)
-  console.log(`  body=${JSON.stringify((json.body || '').slice(0, 60))}...`)
-  console.log(`  assets=${assets.map(a => `${a.name} (${a.size})`).join(', ') || '(none)'}`)
-  if (!apk) { console.log('  !! 没有 .apk 附件，Updater.fetchLatest 会抛错'); return }
-  console.log(`  apkUrl=${apk.browser_download_url}`)
-  console.log(`  isNewer(${tag}, 1.6.0) = ${isNewer(tag, '1.6.0')}（当前版本 1.6.0 时应该为 false）`)
+  const resp = await fetch(UPDATE_URL, { headers: { 'User-Agent': UA } })
+  const text = await resp.text()
+  console.log(`\nGET ${UPDATE_URL}（不带 token，UA=${UA}）\n  -> HTTP ${resp.status} content-type=${resp.headers.get('content-type')}`)
+  if (!resp.ok) { console.log('  !! 非 200：' + text.slice(0, 200)); return }
+  console.log('  body: ' + text.replace(/\s+/g, ' ').slice(0, 300))
+
+  // 与 Updater.parseUpdateJson 同一套字段读取
+  const json = JSON.parse(text)
+  const info = {
+    versionCode: parseInt(json.versionCode, 10) || 0,
+    versionName: String(json.versionName || '').trim().replace(/^[vV]/, ''),
+    notes: json.notes || '',
+    apkUrl: String(json.url || '').trim(),
+    apkName: String(json.url || '').split('?')[0].split('/').pop(),
+    size: parseInt(json.size, 10) || 0,
+  }
+  console.log(`  -> versionCode=${info.versionCode} versionName=${info.versionName} apkName=${info.apkName} size=${info.size}`)
+  console.log(`  hasUpdate(最新, 当前 versionCode=9 / 1.6.0) = ${hasUpdate(info, 9, '1.6.0')}（应该 false）`)
+  console.log(`  hasUpdate(最新, 当前 versionCode=8 / 1.5.1) = ${hasUpdate(info, 8, '1.5.1')}（应该 true）`)
 
   // 模拟 App 的下载：同一 UA、不带 token、跟随重定向，看状态码 / 大小 / 是不是 zip(PK)
-  const r2 = await fetch(apk.browser_download_url, { headers: { 'User-Agent': UA } })
+  const r2 = await fetch(info.apkUrl, { headers: { 'User-Agent': UA } })
   const buf = Buffer.from(await r2.arrayBuffer())
   const pk = buf[0] === 0x50 && buf[1] === 0x4b
-  console.log(`\nGET browser_download_url (未登录, UA=${UA})\n  -> HTTP ${r2.status} content-type=${r2.headers.get('content-type')} bytes=${buf.length} 期望=${apk.size} PK头=${pk}`)
-  if (r2.status === 200 && buf.length === apk.size && pk) console.log('  OK：未登录可下载、大小一致、是 APK(zip)')
+  console.log(`\nGET ${info.apkUrl}\n  -> HTTP ${r2.status} content-type=${r2.headers.get('content-type')} bytes=${buf.length} 期望=${info.size} PK头=${pk}`)
+  if (r2.status === 200 && buf.length === info.size && pk) console.log('  OK：未登录可下载、大小一致、是 APK(zip)')
   else console.log('  !! 下载校验不通过')
 })().catch(e => { console.log('ERR', e.message); process.exitCode = 1 })
