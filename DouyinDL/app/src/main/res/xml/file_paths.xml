@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider 可共享的目录：检查更新下载的安装包放在 files/apk 下 -->
+<paths>
+    <external-files-path name="apk" path="apk/" />
+    <files-path name="apk_internal" path="apk/" />
+</paths>

@@ -44,4 +44,27 @@
     <string name="toast_raw_copied">已复制原始数据 %1$d 字符到剪贴板</string>
 
     <string name="label_verify_tip">↓ 请在此完成安全验证（拖动滑块 / 点击验证）。若只是加载慢，稍等即可</string>
+
+    <!-- 检查更新（GitHub Releases） -->
+    <string name="btn_check_update">检查更新</string>
+    <string name="btn_checking_update">检查中…</string>
+    <string name="status_checking_update">正在检查更新…</string>
+    <string name="status_latest">已是最新版本 v%1$s</string>
+    <string name="status_update_available">发现新版本 v%1$s</string>
+    <string name="status_update_fail">检查更新失败</string>
+    <string name="toast_latest">已是最新版本 v%1$s</string>
+    <string name="toast_update_fail">检查更新失败：%1$s</string>
+    <string name="update_dialog_title">发现新版本 v%1$s</string>
+    <string name="update_dialog_current">当前版本 v%1$s</string>
+    <string name="update_dialog_size">安装包大小 %1$s</string>
+    <string name="update_dialog_no_notes">（没有更新说明）</string>
+    <string name="btn_update_now">立即更新</string>
+    <string name="btn_later">稍后</string>
+    <string name="update_downloading_title">正在下载 v%1$s</string>
+    <string name="update_downloading_percent">已下载 %1$d%%</string>
+    <string name="update_downloading_bytes">已下载 %1$d MB</string>
+    <string name="toast_need_install_permission">请开启「允许安装未知应用」，返回后会自动继续安装</string>
+    <string name="toast_update_download_fail">下载失败：%1$s</string>
+    <string name="toast_update_install_fail">无法调起系统安装界面：%1$s</string>
+    <string name="toast_update_installing">下载完成，正在调起安装…</string>
 </resources>

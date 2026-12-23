@@ -7,6 +7,8 @@
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
+    <!-- 应用内检查更新后调起系统安装界面（Android 8+ 需要在设置里允许「安装未知应用」） -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".App"
@@ -20,6 +22,17 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.DouyinDL"
         tools:targetApi="34">
+
+        <!-- 检查更新下载的 APK 通过 FileProvider 交给系统安装器（androidx.core 自带，无需新依赖） -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <activity
             android:name=".ui.MainActivity"

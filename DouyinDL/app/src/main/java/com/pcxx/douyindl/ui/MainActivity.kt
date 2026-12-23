@@ -6,24 +6,30 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.pcxx.douyindl.R
 import com.pcxx.douyindl.core.Diag
 import com.pcxx.douyindl.databinding.ActivityMainBinding
 import com.pcxx.douyindl.download.Downloader
 import com.pcxx.douyindl.model.MediaPost
 import com.pcxx.douyindl.platform.Platforms
+import com.pcxx.douyindl.update.Updater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * 界面与流程编排。
@@ -44,6 +50,12 @@ class MainActivity : AppCompatActivity() {
 
     /** 最近一次解析成功的作品，供「复制原始数据」使用 */
     private var lastPost: MediaPost? = null
+
+    /** 检查更新：防止连点 */
+    private var checkingUpdate = false
+
+    /** 已下载待安装的 APK：去「允许安装未知应用」设置页授权回来后自动接着装 */
+    private var pendingInstallApk: File? = null
 
     private val permLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -73,12 +85,144 @@ class MainActivity : AppCompatActivity() {
         b.btnClearLog.setOnClickListener { Diag.clear(); renderDebug() }
         b.btnCopyRaw.setOnClickListener { copyRawJson() }
         b.cbDebug.setOnCheckedChangeListener { _, checked -> applyDebugMode(checked) }
+        b.btnCheckUpdate.setOnClickListener { checkUpdate() }
+        b.tvSubtitle.text = getString(R.string.app_subtitle) + " · v" + currentVersionName()
 
         Diag.sink = { runOnUiThread { renderDebug() } }
         applyDebugMode(b.cbDebug.isChecked)
 
         // 冷启动：优先用外部传入的分享内容，其次读剪贴板
         if (!handleIntent(intent)) readClipboard(auto = true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 从「允许安装未知应用」设置页回来：接着装刚才下载好的包
+        val apk = pendingInstallApk ?: return
+        if (canInstallPackages()) {
+            pendingInstallApk = null
+            installApk(apk)
+        }
+    }
+
+    // ---------------- 检查更新（GitHub Releases） ----------------
+
+    private fun currentVersionName(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+    } catch (e: Exception) {
+        ""
+    }
+
+    private fun canInstallPackages(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
+
+    private fun checkUpdate() {
+        if (checkingUpdate) return
+        checkingUpdate = true
+        b.btnCheckUpdate.isEnabled = false
+        b.btnCheckUpdate.text = getString(R.string.btn_checking_update)
+        setStatus(getString(R.string.status_checking_update), busy = true)
+
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { Updater.fetchLatest() }
+            checkingUpdate = false
+            b.btnCheckUpdate.isEnabled = true
+            b.btnCheckUpdate.text = getString(R.string.btn_check_update)
+
+            result.fold(
+                onSuccess = { info ->
+                    Diag.log("UPDATE", "最新 release v${info.versionName}，附件 ${info.apkName}")
+                    if (Updater.isNewer(info.versionName, currentVersionName())) {
+                        setStatus(getString(R.string.status_update_available, info.versionName), busy = false)
+                        showUpdateDialog(info)
+                    } else {
+                        setStatus(getString(R.string.status_latest, currentVersionName()), busy = false)
+                        toast(getString(R.string.toast_latest, currentVersionName()))
+                    }
+                },
+                onFailure = { e ->
+                    Diag.log("UPDATE", "检查失败：${e.message}")
+                    setStatus(getString(R.string.status_update_fail), busy = false)
+                    toast(getString(R.string.toast_update_fail, e.message ?: e.javaClass.simpleName))
+                }
+            )
+        }
+    }
+
+    private fun showUpdateDialog(info: Updater.UpdateInfo) {
+        val notes = info.notes.trim().ifBlank { getString(R.string.update_dialog_no_notes) }.take(1500)
+        val size = if (info.size > 0) {
+            "\n\n" + getString(R.string.update_dialog_size, String.format("%.1f MB", info.size / 1048576.0))
+        } else ""
+        val msg = notes + size + "\n\n" + getString(R.string.update_dialog_current, currentVersionName())
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(getString(R.string.update_dialog_title, info.versionName))
+            .setMessage(msg)
+            .setNegativeButton(R.string.btn_later, null)
+            .setPositiveButton(R.string.btn_update_now) { _, _ -> downloadUpdate(info) }
+            .show()
+    }
+
+    private fun downloadUpdate(info: Updater.UpdateInfo) {
+        val dlg = MaterialAlertDialogBuilder(this)
+            .setTitle(getString(R.string.update_downloading_title, info.versionName))
+            .setMessage(getString(R.string.update_downloading_percent, 0))
+            .setCancelable(false)
+            .create()
+        dlg.show()
+
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                Updater.download(this@MainActivity, info) { done, total ->
+                    val text = if (total > 0) {
+                        getString(R.string.update_downloading_percent, (done * 100 / total).toInt())
+                    } else {
+                        getString(R.string.update_downloading_bytes, (done / 1048576).toInt())
+                    }
+                    runOnUiThread { dlg.setMessage(text) }
+                }
+            }
+            dlg.dismiss()
+
+            result.fold(
+                onSuccess = { file ->
+                    Diag.log("UPDATE", "下载完成并校验通过：${file.name}（${file.length() / 1024} KB）")
+                    toast(getString(R.string.toast_update_installing))
+                    if (canInstallPackages()) {
+                        installApk(file)
+                    } else {
+                        pendingInstallApk = file
+                        toast(getString(R.string.toast_need_install_permission))
+                        runCatching {
+                            startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:$packageName")
+                                )
+                            )
+                        }
+                    }
+                },
+                onFailure = { e ->
+                    Diag.log("UPDATE", "下载/校验失败：${e.message}")
+                    toast(getString(R.string.toast_update_download_fail, e.message ?: e.javaClass.simpleName))
+                }
+            )
+        }
+    }
+
+    private fun installApk(file: File) {
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val intent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+        } catch (e: Exception) {
+            Diag.log("UPDATE", "调起安装失败：${e.message}")
+            toast(getString(R.string.toast_update_install_fail, e.message ?: e.javaClass.simpleName))
+        }
     }
 
     // ---------------- 解析 ----------------

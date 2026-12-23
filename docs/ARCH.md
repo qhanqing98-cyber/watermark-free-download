@@ -37,6 +37,9 @@ core/         基础设施
 download/
   Downloader        候选地址按序重试 + Content-Type 定扩展名 + 写 MediaStore（<album> 子目录）
 
+update/
+  Updater           检查更新：GitHub Releases releases/latest → 比版本名 → 下载 APK → 签名/版本号校验
+
 App.kt        Coil ImageLoader：按 host 注入平台 Referer
 ```
 
@@ -105,3 +108,4 @@ Downloader ──> MediaStore：Pictures|Movies/<Platform.album>
 - 平台分派 / 多链接 → `platform/Platforms.kt`
 - 保存位置 / 命名 / 扩展名 → `download/Downloader.kt`
 - 界面 → `ui/MainActivity.kt`、`ui/PostAdapter.kt`、`ui/MediaAdapter.kt`
+- 检查更新 / 安装包校验 → `update/Updater.kt`（界面侧在 `MainActivity.checkUpdate / downloadUpdate / installApk`）

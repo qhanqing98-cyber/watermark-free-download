@@ -4,7 +4,7 @@
 
 ## 改代码前先读
 
-- `docs/PITFALLS.md`：30 条已踩过的坑（a_bogus、Set-Cookie、tplv 签名、`watermark=1`、小红书 UA / `xsec_token`、公众号 `/640`→`/0` 与图集三份地址、明文流量策略、微博 `/large/` 改写与实况包装层…），每条都写了「怎么验证」。
+- `docs/PITFALLS.md`：31 条已踩过的坑（a_bogus、Set-Cookie、tplv 签名、`watermark=1`、小红书 UA / `xsec_token`、公众号 `/640`→`/0` 与图集三份地址、明文流量策略、微博 `/large/` 改写与实况包装层、检查更新的签名校验…），每条都写了「怎么验证」。
 - `docs/ARCH.md`：分层结构、每个文件管什么、加新平台要改哪几处。
 - `README.md`：对外说明与已支持平台。
 
@@ -16,7 +16,7 @@
 - 单测：**当前零测试**。要补 `app/src/test/` 用例必须同时加 junit 依赖——先问所有者
 - 纯逻辑验证（解析规则 / JSON 提取）：`node research/xhs_verify_kotlin_logic.js` 等探针，用真实页面样本跑等价算法
 - 真机验收：`C:\Users\Public\dltc\sdk\platform-tools\adb.exe install -r <apk>`，抖音 / 小红书 / 公众号 / 微博各跑一条真实链接
-- 运行时日志：`adb logcat -s DYDL`，或 App 内「诊断模式」面板（同一份 `Diag` 环形缓冲）。阶段名：`LINK`/`HTTP`/`INIT`/`INJECT`/`HOOK`/`PARSE`/`IMG`/`VID`/`RESULT`/`VERIFY`/`TIMEOUT`/`FALLBACK`/`PAGE`/`DL`/`ERROR`
+- 运行时日志：`adb logcat -s DYDL`，或 App 内「诊断模式」面板（同一份 `Diag` 环形缓冲）。阶段名：`LINK`/`HTTP`/`INIT`/`INJECT`/`HOOK`/`PARSE`/`IMG`/`VID`/`RESULT`/`VERIFY`/`TIMEOUT`/`FALLBACK`/`PAGE`/`DL`/`UPDATE`/`ERROR`
 - 构建产物：`DouyinDL/app/build/outputs/apk/release/app-release.apk`
 
 ## 硬约束（不许破坏）
@@ -54,6 +54,15 @@
 - 发版：`versionCode` 必须 +1、`versionName` 与 `DouyinDL-APK/无水印下载_v{x}.apk` 文件名一致；签名口令见 `app/build.gradle.kts` 的 `signingConfigs`（不再复制进任何文档）
 - 不改包名 / `applicationId` / 签名证书：换了签名老用户无法覆盖安装
 - 不提交、也不手改 `app/build/`、`.gradle/`、`local.properties`、`research/*.json`、`research/*.html`
+
+## 检查更新（update/Updater）
+
+- 唯一来源：`GET https://api.github.com/repos/qhanqing98-cyber/watermark-free-download/releases/latest`（公开仓库免 token，未登录 60 次/小时/IP；国内可达性未验证）
+- 版本比较只比 `tag_name`（版本名，如 `v1.6.0`）与当前 `versionName` 的数字段；`versionCode` 只在装包校验时比
+- 下载到 `getExternalFilesDir("apk")`，**必须先过 `verifyApk`**：包名一致 + 签名证书字节一致（API 28+ `GET_SIGNING_CERTIFICATES`，26/27 退 `GET_SIGNATURES`）+ versionCode 更高，任一不过直接丢弃
+- 安装：`REQUEST_INSTALL_PACKAGES` 权限；`canRequestPackageInstalls()` 为 false 时跳 `ACTION_MANAGE_UNKNOWN_APP_SOURCES`，`onResume` 里回来接着装；FileProvider authority `${applicationId}.fileprovider`，`res/xml/file_paths.xml` 写 `external-files-path path="apk/"`
+- 发新版本必做：versionCode +1 → `check.ps1 -Publish` → `git push` → GitHub Release（tag `v{versionName}`，附件 `无水印下载_v{versionName}.apk`，名字必须以 `.apk` 结尾）
+- 诊断阶段名 `UPDATE`（检查 / 下载 / 校验 / 调起安装）
 
 ## 加一个新平台（标准动作）
 

@@ -3,7 +3,7 @@
 把**抖音 / 小红书 / 微信公众号 / 微博**里的图文、视频无水印内容存到手机相册。复制分享链接 → 打开 App → 解析 → 保存，全程不需要电脑。
 
 - 包名 `com.pcxx.douyindl`（沿用旧名，可覆盖安装旧版）
-- 当前版本 **v1.5.0**（新增微博）；安装包：`DouyinDL-APK/无水印下载_v1.5.0.apk`
+- 当前版本 **v1.6.0**（新增「检查更新」，走 GitHub Releases）；安装包：`DouyinDL-APK/无水印下载_v1.6.0.apk`
 
 ---
 
@@ -17,6 +17,11 @@
 4. 点卡片上的「全部保存到相册」，或点单张只存那一张
 
 **方式 B：分享直达**：在抖音 / 小红书里「分享 → 更多」→ 选「无水印下载」，App 自动打开并解析。
+
+**检查更新**：标题栏右上角「检查更新」→ 查 GitHub Releases 的最新 release（`qhanqing98-cyber/watermark-free-download`）
+→ 有新版弹窗显示更新说明 →「立即更新」下载 APK → 校验包名 / 签名证书 / versionCode 后调起系统安装界面
+（首次需在设置里允许「安装未知应用」，返回 App 会自动继续安装）。没新版会提示「已是最新版本」。
+当前版本号显示在标题下方副标题末尾。
 
 **保存位置**
 
@@ -86,17 +91,18 @@ WebView 以 PC UA 加载 `www.douyin.com/video/{id}` → document-start 注入 h
 ```
 AGENTS.md            给 AI / 协作者的硬规则（改代码前先读）
 docs/ARCH.md         架构导读：分层、数据流、平台差异
-docs/PITFALLS.md     19 条已踩过的坑，每条带「怎么验证」
+docs/PITFALLS.md     31 条已踩过的坑，每条带「怎么验证」
 docs/TESTING.md      验证记录（含未验证清单）
 scripts/check.ps1    一条命令：构建 + 产物校验 + 验签 + 版本号
 research/            抓取探针（Playwright / Node），复现结论用
 DouyinDL/            源码（Kotlin 单模块）
   app/src/main/java/com/pcxx/douyindl/
     ui/          MainActivity · PostAdapter · MediaAdapter
-    platform/    Platforms（注册表）· douyin/ · xhs/ · wechat/
+    platform/    Platforms（注册表）· douyin/ · xhs/ · wechat/ · weibo/
     model/       Platform · MediaPost · MediaItem
     core/        Diag · Http · PageJson · Html · Urls
     download/    Downloader
+    update/      Updater（GitHub Releases 检查更新 + 下载 + 签名校验）
 DouyinDL-APK/        交付给手机的安装包
 ```
 
