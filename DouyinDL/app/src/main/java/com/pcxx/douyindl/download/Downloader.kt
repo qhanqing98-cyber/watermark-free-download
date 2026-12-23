@@ -38,13 +38,16 @@ class Downloader(private val context: Context) {
         platform: Platform,
         baseName: String,
     ): Boolean = withContext(Dispatchers.IO) {
+        // HLS（m3u8）：不是单文件，走分片下载 + 拼接
+        if (item.hls) return@withContext downloadHls(item, platform, baseName)
+
         // http 一律升级成 https：App 禁用了明文流量，http 地址在 Android 9+ 会被直接拦掉
         val attempts = item.attempts.map { Urls.preferHttps(it) }.distinct()
         if (attempts.isEmpty()) return@withContext false
 
         var ok = false
         for ((i, url) in attempts.withIndex()) {
-            if (downloadOne(url, baseName, platform, item.kind == MediaKind.VIDEO, item.ext)) {
+            if (downloadOne(url, baseName, platform, item.kind == MediaKind.VIDEO, item.ext, item.referer)) {
                 if (i > 0) Diag.log("DL", "第 ${i + 1} 个候选成功")
                 ok = true
                 break
@@ -64,10 +67,36 @@ class Downloader(private val context: Context) {
                 platform,
                 isVideo = true,
                 extHint = "mp4",
+                referer = item.referer,
             )
             Diag.log("DL", if (liveOk) "实况动态已保存 ${baseName}_live" else "实况动态下载失败 $baseName")
         }
         true
+    }
+
+    /**
+     * HLS（m3u8）：下分片 → 拼成 .ts 临时文件 → 存相册 `Movies/<album>/<名字>.ts`。
+     * 通用网页嗅探抓到的 m3u8 走这里；分片解析 / AES 解密见 [HlsDownloader]。
+     */
+    private fun downloadHls(item: MediaItem, platform: Platform, baseName: String): Boolean {
+        val ref = item.referer.ifBlank { platform.referer }
+        val tmp = HlsDownloader.fetchToTemp(context, Urls.preferHttps(item.url), ref)
+        if (tmp == null) {
+            Diag.log("DL", "HLS 下载失败：$baseName")
+            return false
+        }
+        return try {
+            val ok = tmp.inputStream().use {
+                saveToGallery(it, "$baseName.ts", "video/mp2t", true, platform)
+            }
+            Diag.log("DL", if (ok) "HLS 已保存 $baseName.ts" else "HLS 写入相册失败 $baseName")
+            ok
+        } catch (e: Exception) {
+            Diag.log("DL", "HLS 保存异常: ${e.message}")
+            false
+        } finally {
+            tmp.delete()
+        }
     }
 
     /**
@@ -81,13 +110,15 @@ class Downloader(private val context: Context) {
         platform: Platform,
         isVideo: Boolean,
         extHint: String,
+        referer: String = "",
     ): Boolean = try {
-        val req = Request.Builder()
+        val ref = referer.ifBlank { platform.referer }
+        val builder = Request.Builder()
             .url(url)
             .header("User-Agent", Http.UA_MOBILE)
-            .header("Referer", platform.referer)
             .header("Accept", "*/*")
-            .build()
+        if (ref.isNotBlank()) builder.header("Referer", ref)
+        val req = builder.build()
 
         Http.media.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {

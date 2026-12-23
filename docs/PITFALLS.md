@@ -382,3 +382,24 @@ page_info.media_info.stream_url    = 同目录的低清版本
 - 怎么验证：`node research/zh_probe.js`（id 提取用例 + 实网 403 挑战页证据 + 本地正文样本段落数）、
   浏览器未登录打开文章页检查选择器（`.Post-RichTextContainer` / `h1.Post-Title` / `.AuthorInfo-name`）
 - 代码位置：`platform/zhihu/ZhihuLinkResolver.kt` · `ZhihuParser.kt` · `ZhihuArticle.kt`，`ui/PostAdapter.kt` 的 `bindText`，`MainActivity.copyPostText()`
+
+## 33. 通用网页视频嗅探：WebView `shouldInterceptRequest` 抓 m3u8 / mp4；m3u8 要自己拼分片
+
+- 入口：`Platforms.resolveAll` 里平台专属解析器先认领 URL，**剩下的 http(s) 链接**才进 `Platform.WEB`
+  （`WebSniffResolver` + `WebSniffParser`）——所以抖音 / 小红书 / 公众号 / 微博 / 知乎的链接不会被通用嗅探吞掉
+- 抓法：隐藏 WebView（UA_MOBILE，JS / DOM storage 开）打开页面，`shouldInterceptRequest` 看每个请求的 URL（后台线程回调）：
+  - `.m3u8`（含 query 里带 `.m3u8` 的）→ `hls=true`；`.mp4/.m4v/.mov/.webm/.flv/.mkv` → 直接文件
+  - **`.ts` 分片、图片、js/css 一律不抓**（否则列表被分片刷满）
+  - `blob:` / `data:` 抓不到（MSE 拼接），只有页面自己把真地址发出来才拿得到
+  - `onPageFinished` 再 `evaluateJavascript` 问一遍 `<video>/<source>` 的 src + `performance` 资源清单做补充
+- 等 6 秒收网（`SETTLE_AFTER_FINISH_MS`），总超时 25 秒；没拦到 → 返回 null（界面报解析失败）
+- **Referer 要用页面的**：`MediaItem.referer`（Downloader 优先用它，空才用 `Platform.referer`）；
+  `Platform.WEB.referer` 是空串，Downloader 空 Referer **就不加这个头**
+- **m3u8 不是视频文件**：`Downloader.download` 里 `item.hls` → `HlsDownloader.fetchToTemp`：
+  master 选 BANDWIDTH 最大变体 → 逐片下载 → 拼成 `.ts` 临时文件 → `saveToGallery(…, "<名字>.ts", "video/mp2t")` → 删临时文件
+  - 支持 `#EXT-X-KEY:METHOD=AES-128`（URI + 可选 IV；没 IV 用分片序号 16 字节大端，按 RFC 8216），`AES/CBC/PKCS5Padding`
+  - `SAMPLE-AES` / `#EXT-X-MAP`（fMP4）→ 直接失败（返回 null，日志写明）；**不要**假装成功
+  - 分片相对地址按播放列表地址解析；统一过 `Urls.preferHttps`；上限 4000 片
+- 已知抓不到：`blob:` / DRM / 页面还没开始播放（用户没点播放，嗅探窗口只有 6 秒）
+- 验证：`node research/web_sniff_probe.js`（kindOf 8 条用例 + 公开 TS 测试流 master→变体→64 分片→下 2 片首字节 0x47）
+- 代码位置：`platform/web/WebSniff.kt` · `WebSniffResolver.kt` · `WebSniffParser.kt`、`download/HlsDownloader.kt`、`Downloader.downloadHls()`、`Platforms.resolveAll()`

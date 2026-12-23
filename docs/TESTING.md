@@ -387,3 +387,39 @@
 - ⚠️ WebView 里 `.Post-RichTextContainer` 的 `innerText` 是否和桌面一致（比如空行数量、是否夹带「展开」按钮文案）
 - ⚠️ 回答页（`www.zhihu.com/question/…/answer/…`）DOM 不同，没做也不认
 - ⚠️ 文章内图片不提取（用户选的「只要文本」）
+
+## v1.8.0 新增「通用网页视频嗅探」（任意网页链接 → WebView 拦截 m3u8 / mp4）· 2026-12-23 · lead
+
+### 做了什么
+
+- 新平台 `WEB("web", "网页", "网页下载", "")`，`platform/web/` 三个文件：
+  - `WebSniffResolver`：兜底，前面平台都没认领的 http(s) 链接都接；id = URL 哈希
+  - `WebSniff`：`kindOf(url)` 归类 `hls` / `file` / null（`.m3u8` → hls；`.mp4/.m4v/.mov/.webm/.flv/.mkv` → file；`.ts`、图片、`blob:`、`data:` → null）
+  - `WebSniffParser`：隐藏 WebView（UA_MOBILE）打开页面 → `shouldInterceptRequest` 记下视频地址（带该请求的 Referer，没有就页面地址）
+    → `onPageFinished` 再 `evaluateJavascript` 问 `<video>/<source>` 与 `performance` 资源清单 → 页面完成后 6 秒收网 / 总超时 25 秒
+    → `MediaPost(items= VIDEO 列表, title=页面标题, author=host)`；没拦到就 null
+- `Platforms.resolveAll` 改成：平台专属解析器先认领 URL，**剩下的** http(s) 链接才给通用嗅探（专属链接不会被吞）
+- `MediaItem` 加 `referer`（单条目 Referer）与 `hls`；`Downloader` 的 `downloadOne` 按 `item.referer` 优先、空才用 `Platform.referer`
+- `download/HlsDownloader.kt`：m3u8 → master 选最高 BANDWIDTH 变体 → 逐片下载 → 拼 `.ts` 临时文件 →
+  `Downloader.downloadHls()` 存 `Movies/网页下载/<名字>.ts`（`video/mp2t`）→ 删临时文件；
+  支持 `#EXT-X-KEY:METHOD=AES-128`（URI + IV，缺省用序号当 IV）；`SAMPLE-AES` / `#EXT-X-MAP` 直接失败
+- 副标题 / 输入框提示加上网页链接；版本 `versionCode 12 / versionName 1.8.0`；APK `无水印下载_v1.8.0.apk`
+
+### 验证（本机，未上真机）
+
+- `pwsh -File scripts/check.ps1 -Publish` 退出码 0；验签通过；`versionCode=12 versionName=1.8.0`
+- `node research/web_sniff_probe.js`：
+  - `kindOf` 8 条用例全过（mp4 / M3U8 大写 / webm / ts / jpg / query 里带 m3u8 / blob: / data:）
+  - 公开 TS 型 HLS 测试流 `test-streams.mux.dev/x36xhzz/x36xhzz.m3u8`：master 200 → 选最高码率变体（BANDWIDTH 6221600）
+    → 变体 200、64 个分片、无加密 → 下 2 个分片首字节都是 `0x47`（MPEG-TS 同步字节），顺序拼接可成 .ts
+- 未做：AES-128 分片的真实样本没找到，**解密分支只有代码没有实网验证**
+
+### 未验证
+
+- ⚠️ **真机全流程**：`adb devices` 为空；v1.8.0 没在手机上装过
+- ⚠️ WebView `shouldInterceptRequest` 能否在这台手机上拦到 m3u8 / mp4（浏览器里没问题，WebView 同内核但没实测）
+- ⚠️ HLS 拼出来的 `.ts` 在系统相册 / 自带播放器能否直接播（`.ts` 相册可能不给缩略图）
+- ⚠️ AES-128 解密分支没真实样本
+- ⚠️ 很多站点的播放器要用户点一下「播放」才开始请求 → 6 秒嗅探窗口可能啥都拦不到（会报解析失败）
+- ⚠️ 页面不是视频（普通文章）也会进通用嗅探 → 15 秒左右报解析失败（正常）
+- ⚠️ 剪贴板自动读取**没有**加通用链接（只认已知平台域名）——通用链接要手动粘贴

@@ -21,7 +21,9 @@ enum class Platform(
     XHS("xhs", "小红书", "小红书下载", "https://www.xiaohongshu.com/"),
     WECHAT("wechat", "公众号", "公众号下载", "https://mp.weixin.qq.com/"),
     WEIBO("weibo", "微博", "微博下载", "https://weibo.com/"),
-    ZHIHU("zhihu", "知乎", "知乎下载", "https://www.zhihu.com/");
+    ZHIHU("zhihu", "知乎", "知乎下载", "https://www.zhihu.com/"),
+    /** 通用网页视频嗅探（兜底）：任意网页链接 → WebView 嗅探 → 拿到的地址自带 Referer */
+    WEB("web", "网页", "网页下载", "");
 
     companion object {
         fun ofId(id: String): Platform? = entries.firstOrNull { it.id == id }

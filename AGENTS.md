@@ -1,10 +1,10 @@
 # AGENTS.md
 
-**多平台无水印下载** Android App（Kotlin 单模块，包名 `com.pcxx.douyindl`）。个人自用：手机复制分享链接 → 解析 → 存相册。目前支持 **抖音**（WebView 注入 hook 骗页面自己算签名）、**小红书**（纯 HTTP 读页面内嵌 JSON）、**微信公众号**（纯 HTTP 解析服务端渲染的 HTML，含图文文章与图片消息/图集）、**微博**（纯 HTTP 调单条 status 接口，免 cookie）、**知乎**（只支持专栏文章，WebView 过 zse-ck 挑战后读 DOM 取正文，只出文本不出媒体）。仓库根下 `research/` 是抓取探针，`DouyinDL/` 是源码，`DouyinDL-APK/` 是交付给手机的安装包。
+**多平台无水印下载** Android App（Kotlin 单模块，包名 `com.pcxx.douyindl`）。个人自用：手机复制分享链接 → 解析 → 存相册。目前支持 **抖音**（WebView 注入 hook 骗页面自己算签名）、**小红书**（纯 HTTP 读页面内嵌 JSON）、**微信公众号**（纯 HTTP 解析服务端渲染的 HTML，含图文文章与图片消息/图集）、**微博**（纯 HTTP 调单条 status 接口，免 cookie）、**知乎**（只支持专栏文章，WebView 过 zse-ck 挑战后读 DOM 取正文，只出文本不出媒体）、**通用网页**（兜底：任意网页链接 → 隐藏 WebView `shouldInterceptRequest` 嗅探 m3u8/mp4，m3u8 自己拼 .ts）。仓库根下 `research/` 是抓取探针，`DouyinDL/` 是源码，`DouyinDL-APK/` 是交付给手机的安装包。
 
 ## 改代码前先读
 
-- `docs/PITFALLS.md`：32 条已踩过的坑（a_bogus、Set-Cookie、tplv 签名、`watermark=1`、小红书 UA / `xsec_token`、公众号 `/640`→`/0` 与图集三份地址、明文流量策略、微博 `/large/` 改写与实况包装层、检查更新的签名校验、知乎 zse-ck 挑战…），每条都写了「怎么验证」。
+- `docs/PITFALLS.md`：33 条已踩过的坑（a_bogus、Set-Cookie、tplv 签名、`watermark=1`、小红书 UA / `xsec_token`、公众号 `/640`→`/0` 与图集三份地址、明文流量策略、微博 `/large/` 改写与实况包装层、检查更新的签名校验、知乎 zse-ck 挑战、通用网页嗅探与 HLS 拼片…），每条都写了「怎么验证」。
 - `docs/ARCH.md`：分层结构、每个文件管什么、加新平台要改哪几处。
 - `README.md`：对外说明与已支持平台。
 
@@ -76,6 +76,17 @@
 - `desc` 不是「摘要」是全文（上万字）；`headline` 用 `title`
 - 不存文件（用户选的）：只有剪贴板
 
+## 通用网页视频嗅探（platform/web + download/HlsDownloader）
+
+- 兜底平台 `Platform.WEB("web","网页","网页下载", referer="")`。`Platforms.resolveAll` 里**平台专属解析器先认领 URL，剩下的 http(s) 链接**才进 `WebSniffResolver`——别把它放到普通循环里，否则抖音等链接会被吞
+- 抓法（`WebSniffParser`）：隐藏 WebView（UA_MOBILE）打开页面 → `shouldInterceptRequest` 记 URL（后台线程，用 ConcurrentHashMap）；`onPageFinished` 再 `evaluateJavascript` 问 `<video>/<source>` + `performance` 资源；页面完成后 6s 收网、总超时 25s
+- 只有 `.m3u8`（`hls=true`）与 `.mp4/.m4v/.mov/.webm/.flv/.mkv` 算视频；`.ts` 分片、图片、`blob:`、`data:` 一律不抓
+- Referer：`MediaItem.referer`（页面地址）。`Downloader.downloadOne` 用 `item.referer.ifBlank { platform.referer }`，空就不加该头
+- 下载：`Downloader.download` 看到 `item.hls` → `downloadHls` → `HlsDownloader.fetchToTemp`（master 选最高 BANDWIDTH → 逐片 → AES-128 可解 → 拼 `.ts`）→ 存 `Movies/网页下载/<名字>.ts`（`video/mp2t`）→ 删临时文件
+- `HlsDownloader` 遇到 `SAMPLE-AES` / `#EXT-X-MAP`（fMP4）返回 null（日志写明），**不要**假装成功
+- 剪贴板自动读取**没加**通用链接（只认已知平台域名），通用网页要手动粘贴
+- 验证：`node research/web_sniff_probe.js`（kindOf 用例 + 公开 TS 测试流 master→变体→分片→0x47）
+
 ## 加一个新平台（标准动作）
 
 1. `model/Platform.kt` 加枚举项（id / label / album / referer）
@@ -97,7 +108,7 @@
 
 - 能跑构建：`scripts/check.ps1` 退出码 0，且第 4 步「源码/产物时间一致性」没有 WARN
 - 能看日志：行为变化必须在 `adb logcat -s DYDL` 里有对应 `[阶段]` 行，不写"应该能行"
-- 能真机复现：解析 / 下载链路改动必须 `adb install -r` 后在真机跑真实链接——**改哪个平台就验哪个平台**（抖音、小红书、公众号、微博、知乎各一条）
+- 能真机复现：解析 / 下载链路改动必须 `adb install -r` 后在真机跑真实链接——**改哪个平台就验哪个平台**（抖音、小红书、公众号、微博、知乎各一条；通用网页嗅探另找一条真实带视频的网页）
 - 能量化：水印类结论要给「字段 + 抽帧或 MD5 比对」证据（做法见 `research/probe_frames.js`），不写"看起来干净了"
 - 能回滚：一次一个假设、不跨多文件；大改动前提醒所有者先 commit 或开分支
 

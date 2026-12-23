@@ -3,7 +3,7 @@
 把**抖音 / 小红书 / 微信公众号 / 微博**里的图文、视频无水印内容存到手机相册；知乎专栏文章可提取标题 + 正文文本一键复制。复制分享链接 → 打开 App → 解析 → 保存，全程不需要电脑。
 
 - 包名 `com.pcxx.douyindl`（沿用旧名，可覆盖安装旧版）
-- 当前版本 **v1.7.0**（新增知乎专栏文章文本提取）；安装包：`DouyinDL-APK/无水印下载_v1.7.0.apk`
+- 当前版本 **v1.8.0**（新增「通用网页视频」嗅探）；安装包：`DouyinDL-APK/无水印下载_v1.8.0.apk`
 
 ---
 
@@ -43,6 +43,7 @@
 | 微信公众号 | ✅ 图文文章 + ✅ 图片消息（图集，取原图，真机实测通过） | ❌ 暂不支持 | — |
 | 微博 | ✅ 多图实测通过（原图改用 `/large/`） | ✅（视频字段已实测） | ✅ 实况照片（另存 `_live.mp4`） |
 | 知乎 | ✅ 专栏文章（只出标题 + 正文文本，图片不提取） | — | — |
+| 网页（通用） | — | ✅ 任意网页：隐藏 WebView 嗅探 m3u8 / mp4（尽力而为，见下） | — |
 
 解析出来的内容：标题、正文、作者昵称、头像、封面、全部原图 / 无水印视频直链。
 
@@ -94,7 +95,7 @@ WebView 以 PC UA 加载 `www.douyin.com/video/{id}` → document-start 注入 h
 ```
 AGENTS.md            给 AI / 协作者的硬规则（改代码前先读）
 docs/ARCH.md         架构导读：分层、数据流、平台差异
-docs/PITFALLS.md     32 条已踩过的坑，每条带「怎么验证」
+docs/PITFALLS.md     33 条已踩过的坑，每条带「怎么验证」
 docs/TESTING.md      验证记录（含未验证清单）
 scripts/check.ps1    一条命令：构建 + 产物校验 + 验签 + 版本号
 scripts/release.ps1  发版：构建 → 生成 update.json → push → 建 GitHub Release → 上传 APK + update.json
@@ -107,6 +108,8 @@ DouyinDL/            源码（Kotlin 单模块）
     core/        Diag · Http · PageJson · Html · Urls
     download/    Downloader
     update/      Updater（GitHub Releases 检查更新 + 下载 + 签名校验）
+    platform/…/web/  WebSniffResolver · WebSniffParser · WebSniff
+    download/    Downloader · HlsDownloader（m3u8 → .ts）
 DouyinDL-APK/        交付给手机的安装包
 ```
 

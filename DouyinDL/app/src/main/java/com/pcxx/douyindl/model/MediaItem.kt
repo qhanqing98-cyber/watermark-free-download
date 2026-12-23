@@ -19,6 +19,10 @@ data class MediaItem(
     val height: Int = 0,
     val ext: String = "",
     val liveUrl: String = "",
+    /** 单条目自己的 Referer（通用网页嗅探：页面地址）；空 = 用 [Platform.referer] */
+    val referer: String = "",
+    /** HLS 播放列表（m3u8）：下载时走 HlsDownloader 拼分片，不是单文件 */
+    val hls: Boolean = false,
 ) {
     /** 去重后的完整尝试序列 */
     val attempts: List<String>

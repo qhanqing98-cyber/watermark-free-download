@@ -22,6 +22,7 @@ platform/     平台接入层
   wechat/           WechatLinkResolver · WechatParser（纯 HTTP）· WechatArticle（HTML→模型）
   weibo/            WeiboLinkResolver · WeiboParser（纯 HTTP，免 cookie）· WeiboStatus（JSON→模型）
   zhihu/            ZhihuLinkResolver · ZhihuParser（WebView 过 zse-ck 挑战）· ZhihuArticle（DOM 文本→模型）
+  web/              WebSniffResolver（兜底，认领剩余链接）· WebSniffParser（隐藏 WebView 嗅探 m3u8/mp4）· WebSniff（URL 归类）
 
 model/        平台无关模型
   Platform          枚举：id / label / album（相册子目录）/ referer
@@ -38,6 +39,7 @@ core/         基础设施
 
 download/
   Downloader        候选地址按序重试 + Content-Type 定扩展名 + 写 MediaStore（<album> 子目录）
+  HlsDownloader     m3u8 → 最高码率变体 → 分片（AES-128 可解）→ 拼 .ts
 
 update/
   Updater           检查更新：GitHub Releases releases/latest → 比版本名 → 下载 APK → 签名/版本号校验
@@ -66,6 +68,10 @@ Platforms.parseAll 逐条：
    └─ 知乎 ZhihuParser：WebView(PC UA) 加载 zhuanlan.zhihu.com/p/{id}
             → 403 zse-ck 挑战页由页面脚本自动放行 → evaluateJavascript 读 .Post-RichTextContainer.innerText
             → ZhihuArticle：标题 h1.Post-Title / 作者 .AuthorInfo-name / 正文全文 → items 为空，isText=true
+   └─ 网页 WebSniffParser（兜底：前面平台都没认领的 http(s) 链接）：隐藏 WebView 打开页面
+            → shouldInterceptRequest 记下 .m3u8 / .mp4 / .webm…（带页面 Referer）
+            → 页面完成后 6s 收网（total 25s）→ MediaPost(items=VIDEO, hls 标记)
+            → 下载时 m3u8 走 HlsDownloader 拼 .ts，直接文件走 Downloader.downloadOne
    └─ 微博 WeiboParser：GET m.weibo.cn/statuses/show?id={mblogid|mid}
             → 单条接口**免 cookie**；视频取 page_info.media_info.stream_url_hd
             → 图片取 pics[]（large → original → url 兼容顺序，未实测）
@@ -97,6 +103,12 @@ Downloader ──> MediaStore：Pictures|Movies/<Platform.album>
 - 产出：**没有媒体** → `items` 空、正文全文在 `desc`、`isText=true`；卡片显示 正文（默认收起 4 行）+「展开全文」+「复制全文」
 - 耗时：5–15 秒（要等页面脚本解挑战 + DOM 渲染）
 - 只认 `zhuanlan.zhihu.com/p/{id}`；回答页 / 个人主页不认
+
+**通用网页视频**（v1.8.0，`platform/web/`，兜底）：
+- 入口：`Platforms.resolveAll` 先让专属解析器认领 URL，剩下的才给 `Platform.WEB`
+- 抓法：WebView `shouldInterceptRequest` + `onPageFinished` 的 JS 探针；只抓 m3u8 与 mp4 系，不抓 .ts 分片
+- 下载：`MediaItem.hls` → `HlsDownloader` 拼 `.ts`；`MediaItem.referer` = 页面地址（Downloader 优先用它）
+- 已知抓不到：blob(MSE)、DRM、需要点播放才发请求的页面
 
 ## 关键设计取舍
 

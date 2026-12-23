@@ -12,8 +12,11 @@ import com.pcxx.douyindl.platform.wechat.WechatLinkResolver
 import com.pcxx.douyindl.platform.wechat.WechatParser
 import com.pcxx.douyindl.platform.weibo.WeiboLinkResolver
 import com.pcxx.douyindl.platform.weibo.WeiboParser
+import com.pcxx.douyindl.platform.web.WebSniffParser
+import com.pcxx.douyindl.platform.web.WebSniffResolver
 import com.pcxx.douyindl.platform.zhihu.ZhihuLinkResolver
 import com.pcxx.douyindl.platform.zhihu.ZhihuParser
+import com.pcxx.douyindl.core.Urls
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -33,6 +36,7 @@ object Platforms {
         WechatLinkResolver(),
         WeiboLinkResolver(),
         ZhihuLinkResolver(),
+        WebSniffResolver(), // 兜底：必须放最后，只接前面没人认领的链接
     )
 
     private val parsers: Map<Platform, PostParser> = mapOf(
@@ -41,6 +45,7 @@ object Platforms {
         Platform.WECHAT to WechatParser(),
         Platform.WEIBO to WeiboParser(),
         Platform.ZHIHU to ZhihuParser(),
+        Platform.WEB to WebSniffParser(),
     )
 
     fun parserFor(platform: Platform): PostParser? = parsers[platform]
@@ -52,10 +57,15 @@ object Platforms {
      *
      * - 支持一次粘贴多条链接（含混合平台），按「平台:id」去重
      * - 单条失败不影响其它条，失败原因写日志
+     * - 平台专属解析器先认领；**剩下的 http(s) 链接**才交给兜底的通用网页嗅探（[Platform.WEB]）
      */
     suspend fun resolveAll(text: String): List<ResolvedLink> = withContext(Dispatchers.IO) {
         val out = LinkedHashMap<String, ResolvedLink>()
+        val claimed = HashSet<String>()
+
+        // 1) 平台专属解析器（除通用网页嗅探外）
         for (resolver in resolvers) {
+            if (resolver.platform == Platform.WEB) continue
             if (!resolver.matches(text)) continue
             val urls = resolver.extractUrls(text)
             if (urls.isEmpty()) {
@@ -63,6 +73,7 @@ object Platforms {
                 continue
             }
             for (u in urls) {
+                claimed.add(u)
                 val link = runCatching { resolver.resolve(u) }.getOrNull()
                 if (link == null) {
                     Diag.log("LINK", "${resolver.platform.label}：解析失败 ${u.take(90)}")
@@ -71,6 +82,20 @@ object Platforms {
                 val key = link.platform.id + ":" + link.id
                 if (out.containsKey(key)) continue
                 Diag.log("LINK", "${link.platform.label} id=${link.id}")
+                out[key] = link
+            }
+        }
+
+        // 2) 通用网页嗅探兜底：只接前面没人认领的链接
+        val generic = resolvers.firstOrNull { it.platform == Platform.WEB }
+        if (generic != null) {
+            for (u in Urls.extract(text)) {
+                if (u in claimed) continue
+                val clean = u.substringBefore('#')
+                val link = runCatching { generic.resolve(clean) }.getOrNull() ?: continue
+                val key = link.platform.id + ":" + link.id
+                if (out.containsKey(key)) continue
+                Diag.log("LINK", "${link.platform.label}（通用嗅探） ${u.take(80)}")
                 out[key] = link
             }
         }
