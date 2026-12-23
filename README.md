@@ -18,7 +18,7 @@
 
 **方式 B：分享直达**：在抖音 / 小红书里「分享 → 更多」→ 选「无水印下载」，App 自动打开并解析。
 
-**检查更新**：标题栏右上角「检查更新」→ 查 GitHub Releases 的最新 release（`qhanqing98-cyber/watermark-free-download`）
+**检查更新**：标题栏右上角「检查更新」→ 读 GitHub Releases 最新版本的 `update.json`（`qhanqing98-cyber/watermark-free-download`，地址 `releases/latest/download/update.json`，不走 API）
 → 有新版弹窗显示更新说明 →「立即更新」下载 APK → 校验包名 / 签名证书 / versionCode 后调起系统安装界面
 （首次需在设置里允许「安装未知应用」，返回 App 会自动继续安装）。没新版会提示「已是最新版本」。
 当前版本号显示在标题下方副标题末尾。

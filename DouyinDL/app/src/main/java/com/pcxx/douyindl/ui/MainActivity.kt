@@ -113,6 +113,14 @@ class MainActivity : AppCompatActivity() {
         ""
     }
 
+    private fun currentVersionCode(): Long = try {
+        androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(
+            packageManager.getPackageInfo(packageName, 0)
+        )
+    } catch (e: Exception) {
+        0L
+    }
+
     private fun canInstallPackages(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
 
@@ -132,7 +140,7 @@ class MainActivity : AppCompatActivity() {
             result.fold(
                 onSuccess = { info ->
                     Diag.log("UPDATE", "最新 release v${info.versionName}，附件 ${info.apkName}")
-                    if (Updater.isNewer(info.versionName, currentVersionName())) {
+                    if (Updater.hasUpdate(info, currentVersionCode(), currentVersionName())) {
                         setStatus(getString(R.string.status_update_available, info.versionName), busy = false)
                         showUpdateDialog(info)
                     } else {

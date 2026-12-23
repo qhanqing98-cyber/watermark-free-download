@@ -11,28 +11,28 @@ import java.io.File
 import java.io.IOException
 
 /**
- * 检查更新：读 GitHub Releases 的「最新 release」。
+ * 检查更新：读 GitHub Releases 里最新版本附带的 `update.json`。
  *
- * - 接口：`GET https://api.github.com/repos/{owner}/{repo}/releases/latest`（免 token，
- *   未登录配额 60 次/小时/IP，个人用足够）。
- * - 版本号取 `tag_name`（`v1.6.0` → `1.6.0`），与当前 `versionName` 按数字段比较。
- * - 安装包取 release 附件里第一个 `.apk` 的 `browser_download_url`。
+ * - 地址是**稳定的**：`https://github.com/{owner}/{repo}/releases/latest/download/update.json`
+ *   （GitHub 会把 latest release 的 `update.json` 附件 302 过去，OkHttp 自动跟随）。
+ * - 不用 `api.github.com`：未登录 60 次/小时/IP，实测被共享出口打光过（403 rate limit exceeded），
+ *   而且该域名在国内常不通；下载附件这条链路没有 API 配额。
+ * - `update.json` 由 `scripts/release.ps1` 每次发版生成并上传，格式见 [parseUpdateJson]。
  * - 下载完**必须**过 [verifyApk]：包名一致、签名证书与当前应用一致、versionCode 更高，
  *   任一不满足直接抛错，不把来路不明的 APK 交给安装器。
- *
- * 注意：GitHub 在国内网络下可能直连不通，失败会把 OkHttp 的原因带回去给界面显示。
  */
 object Updater {
 
     /** 与 git remote 一致 */
     const val REPO = "qhanqing98-cyber/watermark-free-download"
 
-    private const val LATEST_URL = "https://api.github.com/repos/$REPO/releases/latest"
+    const val UPDATE_URL = "https://github.com/$REPO/releases/latest/download/update.json"
 
-    /** 非浏览器 UA，避免 GitHub 返回 HTML 页面 */
+    /** 非浏览器 UA，避免拿到 HTML 错误页 */
     private const val UA = "wushuiyin-update-check"
 
     data class UpdateInfo(
+        val versionCode: Int,
         val versionName: String,
         val notes: String,
         val apkUrl: String,
@@ -42,40 +42,43 @@ object Updater {
 
     fun fetchLatest(): Result<UpdateInfo> = runCatching {
         val req = Request.Builder()
-            .url(LATEST_URL)
-            .header("Accept", "application/vnd.github+json")
+            .url(UPDATE_URL)
             .header("User-Agent", UA)
             .build()
         val (code, text) = Http.page.newCall(req).execute().use { resp ->
             resp.code to (resp.body?.string().orEmpty())
         }
         if (code != 200) throw IOException("HTTP $code")
+        parseUpdateJson(text)
+    }
 
+    /**
+     * 解析 update.json：
+     * ```json
+     * { "versionCode": 9, "versionName": "1.6.0",
+     *   "url": "https://github.com/.../releases/download/v1.6.0/xxx.apk",
+     *   "size": 5703906, "notes": "本次更新说明" }
+     * ```
+     * `apkName` 取 `url` 的最后一段。
+     */
+    fun parseUpdateJson(text: String): UpdateInfo {
         val json = JSONObject(text)
-        val tag = json.optString("tag_name").trim().trimStart('v', 'V')
-        if (tag.isBlank()) throw IOException("release 缺少 tag_name")
-
-        var apk: JSONObject? = null
-        val assets = json.optJSONArray("assets")
-        if (assets != null) {
-            for (i in 0 until assets.length()) {
-                val a = assets.optJSONObject(i) ?: continue
-                if (a.optString("name").endsWith(".apk", ignoreCase = true)) {
-                    apk = a
-                    break
-                }
-            }
-        }
-        val asset = apk ?: throw IOException("最新 release 里没有 .apk 附件")
-
-        UpdateInfo(
-            versionName = tag,
-            notes = if (json.isNull("body")) "" else json.optString("body"),
-            apkUrl = asset.optString("browser_download_url"),
-            apkName = asset.optString("name"),
-            size = asset.optLong("size"),
+        val url = json.optString("url").trim()
+        if (url.isBlank()) throw IOException("update.json 缺少 url")
+        return UpdateInfo(
+            versionCode = json.optInt("versionCode", 0),
+            versionName = json.optString("versionName").trim().trimStart('v', 'V'),
+            notes = if (json.isNull("notes")) "" else json.optString("notes"),
+            apkUrl = url,
+            apkName = url.substringBefore('?').substringAfterLast('/'),
+            size = json.optLong("size", 0),
         )
     }
+
+    /** 有 update.json 里的 versionCode 就比它，没有才退回按版本名数字段比 */
+    fun hasUpdate(info: UpdateInfo, currentCode: Long, currentName: String): Boolean =
+        if (info.versionCode > 0) info.versionCode > currentCode
+        else isNewer(info.versionName, currentName)
 
     /** 版本名按数字段比较：1.6.0 > 1.5.1；非数字段当 0 */
     fun isNewer(remote: String, current: String): Boolean {

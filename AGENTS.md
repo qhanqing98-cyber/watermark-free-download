@@ -57,11 +57,12 @@
 
 ## 检查更新（update/Updater）
 
-- 唯一来源：`GET https://api.github.com/repos/qhanqing98-cyber/watermark-free-download/releases/latest`（公开仓库免 token，未登录 60 次/小时/IP；国内可达性未验证）
-- 版本比较只比 `tag_name`（版本名，如 `v1.6.0`）与当前 `versionName` 的数字段；`versionCode` 只在装包校验时比
+- 唯一来源：`https://github.com/qhanqing98-cyber/watermark-free-download/releases/latest/download/update.json`（最新 release 的 `update.json` 附件，**不用 `api.github.com`**：未登录 60 次/小时/IP，实测被共享出口打光过 → 403，且国内常不通）
+- `update.json` 字段：`versionCode` / `versionName` / `url` / `size` / `notes`；有 `versionCode` 就先比它，没有才退回比 `versionName` 数字段
 - 下载到 `getExternalFilesDir("apk")`，**必须先过 `verifyApk`**：包名一致 + 签名证书字节一致（API 28+ `GET_SIGNING_CERTIFICATES`，26/27 退 `GET_SIGNATURES`）+ versionCode 更高，任一不过直接丢弃
 - 安装：`REQUEST_INSTALL_PACKAGES` 权限；`canRequestPackageInstalls()` 为 false 时跳 `ACTION_MANAGE_UNKNOWN_APP_SOURCES`，`onResume` 里回来接着装；FileProvider authority `${applicationId}.fileprovider`，`res/xml/file_paths.xml` 写 `external-files-path path="apk/"`
-- 发新版本必做：versionCode +1 → `check.ps1 -Publish` → `git push` → GitHub Release（tag `v{versionName}`，附件 `无水印下载_v{versionName}.apk`，名字必须以 `.apk` 结尾）
+- 发新版本：改 `versionCode` +1 / `versionName` → commit → `pwsh -File scripts/release.ps1 -Notes "更新说明"`（内部：`check.ps1 -Publish` → 生成 update.json → `git push` → 建 release `v{versionName}` → 上传 `watermark-free-download_v{versionName}.apk` + `update.json` → 不带 token 回读核对）
+- **GitHub 附件名只能是 ASCII**：中文名实测被抹成 `_v1.6.0.apk`，所以 APK 附件用 `watermark-free-download_v{ver}.apk`，`update.json` 固定名
 - 诊断阶段名 `UPDATE`（检查 / 下载 / 校验 / 调起安装）
 
 ## 加一个新平台（标准动作）
