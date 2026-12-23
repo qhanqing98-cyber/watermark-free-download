@@ -312,3 +312,40 @@
 - ⚠️ 实况 `_live.mp4` 在相册里能否按「实况」播放（Android 相册对 .mp4 实况的识别取决于机型）
 - ⚠️ 实况动态部分本身是否带水印（ffmpeg 无法解码 H.264，抽帧失败，没能求证）
 - ⚠️ 第 8 条 `live_photo[]` 与 pid 的对应关系是「按顺序补」，可能存在错位（本单 9/9 补上了，但顺序未证实）
+
+## v1.6.0 / v1.6.1 新增「检查更新」（GitHub Releases）· 2026-12-23 · lead
+
+### 做了什么
+
+- 标题栏右上角「检查更新」按钮（副标题末尾显示当前版本号 `· v1.6.x`）。
+- `update/Updater.kt`：`GET https://github.com/qhanqing98-cyber/watermark-free-download/releases/latest/download/update.json`
+  → `hasUpdate`（优先比 `versionCode`）→ 有新版弹窗（版本号 + notes + 包大小 + 当前版本）→「立即更新」
+  → 下载到 `getExternalFilesDir(null)/apk/` → `verifyApk`（包名 / 签名证书字节 / versionCode 更高）→ FileProvider 调起系统安装。
+- 未授权「安装未知应用」时跳 `ACTION_MANAGE_UNKNOWN_APP_SOURCES`，`onResume` 回来自动接着装。
+- 新增 `scripts/release.ps1 -Notes "..."`：`check.ps1 -Publish` → 生成 `update.json` → `git push` →
+  建/复用 release `v{versionName}` → 上传 `watermark-free-download_v{versionName}.apk` + `update.json` → 不带 token 回读核对。
+- manifest：`REQUEST_INSTALL_PACKAGES` + `androidx.core.content.FileProvider`（`${applicationId}.fileprovider`）+ `res/xml/file_paths.xml`。
+- 版本：v1.6.0（versionCode 9，功能）→ v1.6.1（versionCode 10，**只改版本号**，给真机走一遍更新链路用）。
+
+### 验证（本机，未上真机）
+
+- `pwsh -File scripts/check.ps1` 退出码 0；apksigner 通过；`versionCode=10 versionName=1.6.1`；`versionCode=9 versionName=1.6.0`
+- `aapt dump badging`：v1.6.0 → code 9 / 1.6.0，v1.6.1 → code 10 / 1.6.1；
+  `aapt dump xmltree` 看到 `REQUEST_INSTALL_PACKAGES`、`androidx.core.content.FileProvider`、`authorities=com.pcxx.douyindl.fileprovider`
+- GitHub：仓库 `qhanqing98-cyber/watermark-free-download`（public）推到了 `main`，创建了 release `v1.6.0`、`v1.6.1`，
+  每个 release 有附件 `watermark-free-download_v{ver}.apk` + `update.json`
+- `node research/upd_verify.js`（复刻 Kotlin 的 `parseUpdateJson` / `hasUpdate` / `isNewer`，实网、**不带 token**、UA=`wushuiyin-update-check`）：
+  - `releases/latest/download/update.json` → **200**，`application/octet-stream`，`versionCode=10 versionName=1.6.1`
+  - 从它里面的 `url` 下载 APK → **200**，`application/vnd.android.package-archive`，5703502 字节 = `size`，`PK` 头 ✓
+  - 下载回来的 APK SHA-256 与本地 `DouyinDL-APK/无水印下载_v1.6.1.apk` **完全一致**（`C797299E…62A277A`）
+  - `isNewer` 7 条用例全过；`hasUpdate(最新 10, 当前 9 / 1.6.0)` = true；`hasUpdate(最新 10, 当前 10 / 1.6.1)` = false
+- 踩坑记录见 `docs/PITFALLS.md` 第 31 条（api.github.com 403 配额 → 改 update.json；GitHub 附件中文名被抹 → 用 ASCII 名）
+
+### 未验证
+
+- ⚠️ **真机全流程**：`adb devices` 为空，手机未连；1.6.0 / 1.6.1 都没在手机上装过
+- ⚠️ 手机网络能否直连 `github.com`（本机是走本机代理 `127.0.0.1:7895` 访问的；手机若走同一代理/网络另说）
+- ⚠️ 弹窗 → 下载进度 → FileProvider 调起安装界面 → 允许未知来源 → 覆盖安装 的实际表现
+- ⚠️ Android 8 / 9（API 26–28）分支：`GET_SIGNATURES` / `versionCode: Int` 没跑过
+- 建议验证路径：装 `无水印下载_v1.6.0.apk` → 点右上角「检查更新」→ 应弹「发现新版本 v1.6.1」（说明文字就是 notes）
+  →「立即更新」→ 授权 → 安装 → 打开后副标题应显示 `· v1.6.1` → 再点「检查更新」应提示「已是最新版本 v1.6.1」

@@ -340,3 +340,26 @@ page_info.media_info.stream_url    = 同目录的低清版本
 
 - 怎么验证：`node research/wb_probe_live3.js`（映射表逐个拼地址下载）、`node research/wb_verify_live_logic.js`（复刻 Kotlin 逻辑 + 实网抽查）
 - 代码位置：`WeiboStatus.buildLiveMap()` / `leftoverLiveUrls()` / `liveWrapper()`，`Downloader.download()` 末尾的实况分支
+
+## 31. 检查更新：GitHub API 有未登录配额；附件名只能 ASCII；安装包必须自己验签名
+
+- 最初用 `GET https://api.github.com/repos/qhanqing98-cyber/watermark-free-download/releases/latest`：
+  公开仓库确实免 token，但**未登录 60 次/小时/IP**——实测共享出口打光后直接 `403 rate limit exceeded`
+  （`x-ratelimit-remaining: 0`），且 `api.github.com` 国内常不通。→ 改用 **release 附件稳定地址**：
+  `https://github.com/qhanqing98-cyber/watermark-free-download/releases/latest/download/update.json`
+  （302 到 objects.githubusercontent.com，OkHttp 自动跟随；无配额；`update.json` 由 `scripts/release.ps1` 每次发版上传）
+- `update.json`：`{versionCode, versionName, url, size, notes}`；`hasUpdate` 优先比 `versionCode`，没有才比 `versionName` 数字段
+- **GitHub 附件名只能 ASCII**：上传 `无水印下载_v1.6.0.apk` 被抹成 `_v1.6.0.apk`（中文整段消失），
+  改叫 `watermark-free-download_v{ver}.apk` 才正常；`update.json` 是固定名
+- 下载后**必须**校验再交给安装器：`getPackageArchiveInfo(path, GET_SIGNING_CERTIFICATES)` →
+  `signingInfo.apkContentsSigners[0]` 与当前应用字节比对；API 28 以下没有 `signingInfo`，用 `GET_SIGNATURES` / `signatures`；
+  同时 `longVersionCode`（<28 用 `versionCode`）必须比当前高、包名必须相同
+- Android 8+ 装 APK：manifest 要 `REQUEST_INSTALL_PACKAGES`；`canRequestPackageInstalls()` 为 false 时
+  直接 `ACTION_VIEW` 会静默失败 → 跳 `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES`（`package:xxx`），`onResume` 回来再装
+- FileProvider 用 `androidx.core` 自带的（不用加依赖）；`authorities` 要写 `${applicationId}.fileprovider`
+  （debug 带 `applicationIdSuffix=.debug`，不能写死包名）；`res/xml/file_paths.xml` 的 `<external-files-path path="apk/">`
+  对应 `getExternalFilesDir(null)/apk`
+- GitHub 国内可达性：电脑上（走本机代理 `127.0.0.1:7895`）实测 200；**手机端未验证**
+
+- 怎么验证：`pwsh -File scripts/release.ps1 -Notes "..."`（发版 + 回读核对）、`node research/upd_verify.js`（版本比较用例 + 不带 token 读 update.json + 下载 APK 比对大小/PK 头）、`Get-FileHash` 比下载回来的 APK 与本地发布包 SHA-256
+- 代码位置：`update/Updater.kt`、`MainActivity.checkUpdate() / downloadUpdate() / installApk()`、`AndroidManifest.xml` 的 provider、`scripts/release.ps1`

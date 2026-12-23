@@ -3,7 +3,7 @@
 把**抖音 / 小红书 / 微信公众号 / 微博**里的图文、视频无水印内容存到手机相册。复制分享链接 → 打开 App → 解析 → 保存，全程不需要电脑。
 
 - 包名 `com.pcxx.douyindl`（沿用旧名，可覆盖安装旧版）
-- 当前版本 **v1.6.0**（新增「检查更新」，走 GitHub Releases）；安装包：`DouyinDL-APK/无水印下载_v1.6.0.apk`
+- 当前版本 **v1.6.1**（新增「检查更新」，走 GitHub Releases）；安装包：`DouyinDL-APK/无水印下载_v1.6.1.apk`
 
 ---
 
@@ -94,6 +94,7 @@ docs/ARCH.md         架构导读：分层、数据流、平台差异
 docs/PITFALLS.md     31 条已踩过的坑，每条带「怎么验证」
 docs/TESTING.md      验证记录（含未验证清单）
 scripts/check.ps1    一条命令：构建 + 产物校验 + 验签 + 版本号
+scripts/release.ps1  发版：构建 → 生成 update.json → push → 建 GitHub Release → 上传 APK + update.json
 research/            抓取探针（Playwright / Node），复现结论用
 DouyinDL/            源码（Kotlin 单模块）
   app/src/main/java/com/pcxx/douyindl/
