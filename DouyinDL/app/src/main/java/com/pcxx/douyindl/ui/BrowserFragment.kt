@@ -6,6 +6,8 @@ import android.content.DialogInterface
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -52,6 +54,9 @@ class BrowserFragment : Fragment() {
         /** 从输入文本里提取首个 http(s) 链接作为起始页；没有就返回空 */
         fun startUrlFrom(text: String?): String =
             text?.let { Urls.extract(it).firstOrNull() }.orEmpty()
+
+        /** 页面加载后定时探一次标题（用户滑动 / 切集时视频标题会变） */
+        private const val TITLE_POLL_MS = 2000L
     }
 
     private var _b: FragmentBrowserBinding? = null
@@ -61,6 +66,23 @@ class BrowserFragment : Fragment() {
     private lateinit var siteAdapter: SiteAdapter
     private val sniffer = WebSniffer()
     private var pendingUrl: String? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    private val titlePoll = object : Runnable {
+        override fun run() {
+            val binding = _b ?: return
+            if (isHidden || binding.homePanel.visibility == View.VISIBLE ||
+                binding.webView.visibility != View.VISIBLE
+            ) return
+            if (!binding.webView.url.orEmpty().startsWith("http")) return
+            binding.webView.evaluateJavascript(WebSniffer.PROBE_JS) { raw ->
+                val before = sniffer.count()
+                sniffer.onProbe(raw)
+                if (sniffer.count() != before && _b != null) refreshSniffUi()
+            }
+            main.postDelayed(this, TITLE_POLL_MS)
+        }
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -89,6 +111,7 @@ class BrowserFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        stopTitlePoll()
         _b?.let { WebViewUtil.destroy(it.root, it.webView) }
         _b = null
         super.onDestroyView()
@@ -96,10 +119,14 @@ class BrowserFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        if (_b != null && !isHidden) b.webView.onResume()
+        if (_b != null && !isHidden) {
+            b.webView.onResume()
+            if (b.webView.visibility == View.VISIBLE) startTitlePoll()
+        }
     }
 
     override fun onPause() {
+        stopTitlePoll()
         if (_b != null && !isHidden) b.webView.onPause()
         super.onPause()
     }
@@ -108,11 +135,22 @@ class BrowserFragment : Fragment() {
         super.onHiddenChanged(hidden)
         val binding = _b ?: return
         if (hidden) {
+            stopTitlePoll()
             binding.webView.onPause()
             hideKeyboard()
         } else {
             binding.webView.onResume()
+            if (binding.webView.visibility == View.VISIBLE) startTitlePoll()
         }
+    }
+
+    private fun startTitlePoll() {
+        main.removeCallbacks(titlePoll)
+        main.postDelayed(titlePoll, TITLE_POLL_MS)
+    }
+
+    private fun stopTitlePoll() {
+        main.removeCallbacks(titlePoll)
     }
 
     /** 供主界面「浏览网页」快捷入口调用：切到本页并打开指定链接 */
@@ -154,6 +192,7 @@ class BrowserFragment : Fragment() {
 
     private fun showHome() {
         val binding = _b ?: return
+        stopTitlePoll()
         binding.homePanel.visibility = View.VISIBLE
         binding.webView.visibility = View.GONE
         binding.etAddress.setText("")
@@ -267,6 +306,7 @@ class BrowserFragment : Fragment() {
                     sniffer.onProbe(raw)
                     if (sniffer.count() != before && _b != null) refreshSniffUi()
                 }
+                startTitlePoll()
             }
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
