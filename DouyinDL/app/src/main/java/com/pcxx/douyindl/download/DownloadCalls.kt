@@ -32,6 +32,4 @@ object DownloadCalls {
     fun cancelAll() {
         calls.forEach { runCatching { it.cancel() } }
     }
-
-    val activeCount: Int get() = calls.size
 }

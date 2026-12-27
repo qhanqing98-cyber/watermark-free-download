@@ -89,7 +89,7 @@
 
 ## 下载队列 / 后台（download/DownloadQueue + DownloadService）
 
-- `DownloadQueue`（object）：`pending` 队列 + 一条 `runLoop` 工人协程，**一次只下一条**；`Task.key = "postId#index"`；`enqueue` 去重（返回 0 → 界面 toast「正在下载中」）；`cancelAll` 清排队 + `DownloadCalls.cancelAll()` + `worker.cancel()`
+- `DownloadQueue`（object）：`pending` 队列 + 一条 `runLoop` 工人协程，**一次只下一条**；`Task.key = "platform:postId#index"`（带平台前缀，避免跨平台同 id 冲突）；`enqueue` 去重（返回 0 → 界面 toast「正在下载中」）；`cancelAll` 清排队 + `DownloadCalls.cancelAll()` + `worker.cancel()`
 - 界面不再自己起下载协程：`MainActivity.startDownload → DownloadQueue.enqueue(...)`；`DownloadQueue.listener` 回调任务状态（RUNNING/DONE/FAILED/CANCELLED）→ 九宫格 + 状态行 + 「取消下载」按钮
 - `DownloadService` 前台服务（`foregroundServiceType="dataSync"`，manifest 要 `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_DATA_SYNC` + `POST_NOTIFICATIONS`）：队列活跃时 `start`，通知栏进度 + `ACTION_CANCEL` → `cancelAll()`；队列空 `stop`；`refresh()` 刷新通知
 - Android 13+ 首次下载请求 `POST_NOTIFICATIONS`（拒绝不影响下载，只是没通知）

@@ -13,6 +13,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.pcxx.douyindl.core.Diag
 import com.pcxx.douyindl.core.Http
+import com.pcxx.douyindl.core.WebViewUtil
 import com.pcxx.douyindl.model.MediaItem
 import com.pcxx.douyindl.model.MediaKind
 import com.pcxx.douyindl.model.MediaPost
@@ -25,7 +26,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import org.json.JSONTokener
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 
@@ -126,9 +126,9 @@ class WebSniffParser : PostParser {
                 }
 
                 fun collectProbe(raw: String?) {
-                    if (raw.isNullOrBlank() || raw == "null") return
+                    val s = WebViewUtil.unquoteJs(raw)
+                    if (s.isBlank()) return
                     try {
-                        val s = JSONTokener(raw).nextValue() as? String ?: return
                         val o = JSONObject(s)
                         val t = o.optString("title")
                         if (t.isNotBlank() && pageTitle.isBlank()) pageTitle = t
@@ -217,15 +217,7 @@ class WebSniffParser : PostParser {
             Diag.log("ERROR", "网页嗅探异常: ${e.message}")
             null
         } finally {
-            webView?.let { wv ->
-                try {
-                    wv.stopLoading()
-                    container.removeView(wv)
-                    wv.destroy()
-                } catch (e: Exception) {
-                    Diag.log("WARN", "销毁 WebView 失败: ${e.message}")
-                }
-            }
+            WebViewUtil.destroy(container, webView)
         }
     }
 

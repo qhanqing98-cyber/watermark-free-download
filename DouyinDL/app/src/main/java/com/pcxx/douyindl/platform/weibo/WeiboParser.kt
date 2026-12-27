@@ -55,30 +55,26 @@ class WeiboParser : PostParser {
     }
 
     /** 取单条微博 JSON；返回 null = 网络失败或接口没给数据 */
-    private fun fetch(id: String, cookie: String?): String? = try {
-        val builder = Request.Builder()
-            .url("https://m.weibo.cn/statuses/show?id=${encode(id)}")
-            .header("User-Agent", Http.UA_MOBILE)
-            .header("Referer", "https://m.weibo.cn/")
-            .header("Accept", "application/json, text/plain, */*")
-            .header("MWeibo-Pwa", "1")
-            .header("X-Requested-With", "XMLHttpRequest")
-            .header("Accept-Language", "zh-CN,zh;q=0.9")
-        if (!cookie.isNullOrBlank()) builder.header("Cookie", cookie)
-        Http.page.newCall(builder.build()).execute().use { resp ->
-            Diag.log("HTTP", "GET statuses/show ${resp.code} ${resp.request.url}")
-            if (!resp.isSuccessful) return null
-            val body = resp.body?.string().orEmpty()
-            if (body.isBlank()) return null
-            if (body.contains("\"ok\":-100")) {
-                Diag.log("HTTP", "微博：接口要求登录（ok=-100）")
-                return null
-            }
-            body
+    private fun fetch(id: String, cookie: String?): String? {
+        val headers = buildMap {
+            put("Accept", "application/json, text/plain, */*")
+            put("MWeibo-Pwa", "1")
+            put("X-Requested-With", "XMLHttpRequest")
+            put("Accept-Language", "zh-CN,zh;q=0.9")
+            if (!cookie.isNullOrBlank()) put("Cookie", cookie)
         }
-    } catch (e: Exception) {
-        Diag.log("HTTP", "微博抓取失败: ${e.message}")
-        null
+        val body = Http.getText(
+            url = "https://m.weibo.cn/statuses/show?id=${encode(id)}",
+            ua = Http.UA_MOBILE,
+            referer = "https://m.weibo.cn/",
+            headers = headers,
+        ).orEmpty()
+        if (body.isBlank()) return null
+        if (body.contains("\"ok\":-100")) {
+            Diag.log("HTTP", "微博：接口要求登录（ok=-100）")
+            return null
+        }
+        return body
     }
 
     private fun encode(s: String): String = java.net.URLEncoder.encode(s, "UTF-8")

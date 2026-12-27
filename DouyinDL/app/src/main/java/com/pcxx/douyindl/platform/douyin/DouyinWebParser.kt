@@ -19,6 +19,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.pcxx.douyindl.core.Diag
 import com.pcxx.douyindl.core.Http
+import com.pcxx.douyindl.core.WebViewUtil
 import com.pcxx.douyindl.model.MediaPost
 import com.pcxx.douyindl.model.Platform
 import com.pcxx.douyindl.platform.ParseEnv
@@ -278,15 +279,7 @@ class DouyinWebParser : PostParser {
             Diag.log("ERROR", "loadAndCapture 异常: ${e.message}")
             null
         } finally {
-            webView?.let { wv ->
-                try {
-                    wv.stopLoading()
-                    container.removeView(wv)
-                    wv.destroy()
-                } catch (e: Exception) {
-                    Diag.log("WARN", "销毁 WebView 失败: ${e.message}")
-                }
-            }
+            WebViewUtil.destroy(container, webView)
         }
     }
 
@@ -455,7 +448,7 @@ class DouyinWebParser : PostParser {
                     // console 兜底通道：只有在 JSBridge 没成功回传时才会走到这里
                     if (body.startsWith("CAPTURED len=")) {
                         wv.evaluateJavascript("window.__DY_CAPTURED__ || ''") { r ->
-                            val json = unquote(r)
+                            val json = WebViewUtil.unquoteJs(r)
                             if (json.length > 100 && json.contains("aweme_detail")) deliver(json)
                         }
                     }
@@ -465,16 +458,6 @@ class DouyinWebParser : PostParser {
         }
 
         return wv
-    }
-
-    /** evaluateJavascript 返回的是 JSON 字符串字面量，这里还原成原始文本 */
-    private fun unquote(raw: String?): String {
-        if (raw.isNullOrBlank() || raw == "null") return ""
-        return try {
-            org.json.JSONTokener(raw).nextValue() as? String ?: ""
-        } catch (e: Exception) {
-            ""
-        }
     }
 
     private fun injectHookIntoHtml(html: String): String {

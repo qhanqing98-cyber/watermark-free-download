@@ -26,6 +26,14 @@ enum class Platform(
     WEB("web", "网页", "网页下载", "");
 
     companion object {
-        fun ofId(id: String): Platform? = entries.firstOrNull { it.id == id }
+        /**
+         * 按媒体 CDN 域名反查预览图应带的 Referer（Coil 拦截器用）。
+         * 抖音 / 小红书图片 CDN 需要；其它域名返回 null（不额外加 Referer）。
+         */
+        fun refererForHost(host: String): String? = when {
+            host.contains("douyin") || host.contains("amemv") || host.contains("byteimg") -> DOUYIN.referer
+            host.contains("xhscdn") || host.contains("xiaohongshu") || host.contains("xhslink") -> XHS.referer
+            else -> null
+        }
     }
 }

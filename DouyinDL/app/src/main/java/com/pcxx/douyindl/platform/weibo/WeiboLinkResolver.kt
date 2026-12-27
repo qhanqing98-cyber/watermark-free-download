@@ -8,7 +8,6 @@ import com.pcxx.douyindl.platform.LinkResolver
 import com.pcxx.douyindl.platform.ResolvedLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.Request
 
 /**
  * 微博链接解析。
@@ -52,7 +51,7 @@ class WeiboLinkResolver : LinkResolver {
             return@withContext ResolvedLink(platform, id, "https://m.weibo.cn/detail/$id")
         }
         // t.cn 短链 / 需要跳转的形态
-        val finalUrl = follow(clean) ?: return@withContext null
+        val finalUrl = Http.follow(clean) ?: return@withContext null
         val id = idFromUrl(finalUrl) ?: run {
             Diag.log("LINK", "微博：跳转后仍找不到 id ${finalUrl.take(90)}")
             return@withContext null
@@ -66,17 +65,5 @@ class WeiboLinkResolver : LinkResolver {
             p.find(url)?.let { return it.groupValues[1] }
         }
         return null
-    }
-
-    private fun follow(url: String): String? = try {
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", Http.UA_MOBILE)
-            .header("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
-            .build()
-        Http.page.newCall(req).execute().use { resp -> resp.request.url.toString() }
-    } catch (e: Exception) {
-        Diag.log("LINK", "微博短链跟随失败: ${e.message}")
-        null
     }
 }

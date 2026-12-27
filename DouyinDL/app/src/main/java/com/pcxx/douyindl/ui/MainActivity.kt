@@ -1,46 +1,40 @@
 package com.pcxx.douyindl.ui
 
 import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.pcxx.douyindl.R
+import com.pcxx.douyindl.core.AppInfo
 import com.pcxx.douyindl.core.Diag
 import com.pcxx.douyindl.databinding.ActivityMainBinding
+import com.pcxx.douyindl.download.DownloadNaming
 import com.pcxx.douyindl.download.DownloadQueue
 import com.pcxx.douyindl.model.MediaPost
 import com.pcxx.douyindl.platform.Platforms
-import com.pcxx.douyindl.update.Updater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * 界面与流程编排。
  *
  * 这里**不关心平台细节**：文本进 → [Platforms] 找出所有作品 → 逐条解析 → 列表展示 → 下载。
- * 新增平台时这个文件基本不用改。
+ * 新增平台时这个文件基本不用改；更新流程在 [UpdateController]，剪贴板在 [ClipboardHelper]。
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityMainBinding
     private lateinit var adapter: PostAdapter
+    private lateinit var updateController: UpdateController
 
     private var pendingAction: (() -> Unit)? = null
 
@@ -49,12 +43,6 @@ class MainActivity : AppCompatActivity() {
 
     /** 最近一次解析成功的作品，供「复制原始数据」使用 */
     private var lastPost: MediaPost? = null
-
-    /** 检查更新：防止连点 */
-    private var checkingUpdate = false
-
-    /** 已下载待安装的 APK：去「允许安装未知应用」设置页授权回来后自动接着装 */
-    private var pendingInstallApk: File? = null
 
     /** Android 13+ 通知权限：拒绝也不影响下载（只是看不到通知栏进度），不拦流程 */
     private val notifPermLauncher =
@@ -112,10 +100,11 @@ class MainActivity : AppCompatActivity() {
         b.btnClearLog.setOnClickListener { Diag.clear(); renderDebug() }
         b.btnCopyRaw.setOnClickListener { copyRawJson() }
         b.cbDebug.setOnCheckedChangeListener { _, checked -> applyDebugMode(checked) }
-        b.btnCheckUpdate.setOnClickListener { checkUpdate() }
         b.btnCancelDownload.setOnClickListener { cancelDownloads() }
+        updateController = UpdateController(this, b, ::setStatus, ::toast)
+        updateController.bind()
         DownloadQueue.listener = queueListener
-        b.tvSubtitle.text = getString(R.string.app_subtitle) + " · v" + currentVersionName()
+        b.tvSubtitle.text = getString(R.string.app_subtitle) + " · v" + AppInfo.versionName(this)
 
         Diag.sink = { runOnUiThread { renderDebug() } }
         applyDebugMode(b.cbDebug.isChecked)
@@ -131,140 +120,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // 从「允许安装未知应用」设置页回来：接着装刚才下载好的包
-        val apk = pendingInstallApk ?: return
-        if (canInstallPackages()) {
-            pendingInstallApk = null
-            installApk(apk)
-        }
-    }
-
-    // ---------------- 检查更新（GitHub Releases） ----------------
-
-    private fun currentVersionName(): String = try {
-        packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
-    } catch (e: Exception) {
-        ""
-    }
-
-    private fun currentVersionCode(): Long = try {
-        androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(
-            packageManager.getPackageInfo(packageName, 0)
-        )
-    } catch (e: Exception) {
-        0L
-    }
-
-    private fun canInstallPackages(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
-
-    private fun checkUpdate() {
-        if (checkingUpdate) return
-        checkingUpdate = true
-        b.btnCheckUpdate.isEnabled = false
-        b.btnCheckUpdate.text = getString(R.string.btn_checking_update)
-        setStatus(getString(R.string.status_checking_update), busy = true)
-
-        lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { Updater.fetchLatest() }
-            checkingUpdate = false
-            b.btnCheckUpdate.isEnabled = true
-            b.btnCheckUpdate.text = getString(R.string.btn_check_update)
-
-            result.fold(
-                onSuccess = { info ->
-                    Diag.log("UPDATE", "最新 release v${info.versionName}，附件 ${info.apkName}")
-                    if (Updater.hasUpdate(info, currentVersionCode(), currentVersionName())) {
-                        setStatus(getString(R.string.status_update_available, info.versionName), busy = false)
-                        showUpdateDialog(info)
-                    } else {
-                        setStatus(getString(R.string.status_latest, currentVersionName()), busy = false)
-                        toast(getString(R.string.toast_latest, currentVersionName()))
-                    }
-                },
-                onFailure = { e ->
-                    Diag.log("UPDATE", "检查失败：${e.message}")
-                    setStatus(getString(R.string.status_update_fail), busy = false)
-                    toast(getString(R.string.toast_update_fail, e.message ?: e.javaClass.simpleName))
-                }
-            )
-        }
-    }
-
-    private fun showUpdateDialog(info: Updater.UpdateInfo) {
-        val notes = info.notes.trim().ifBlank { getString(R.string.update_dialog_no_notes) }.take(1500)
-        val size = if (info.size > 0) {
-            "\n\n" + getString(R.string.update_dialog_size, String.format("%.1f MB", info.size / 1048576.0))
-        } else ""
-        val msg = notes + size + "\n\n" + getString(R.string.update_dialog_current, currentVersionName())
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.update_dialog_title, info.versionName))
-            .setMessage(msg)
-            .setNegativeButton(R.string.btn_later, null)
-            .setPositiveButton(R.string.btn_update_now) { _, _ -> downloadUpdate(info) }
-            .show()
-    }
-
-    private fun downloadUpdate(info: Updater.UpdateInfo) {
-        val dlg = MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.update_downloading_title, info.versionName))
-            .setMessage(getString(R.string.update_downloading_percent, 0))
-            .setCancelable(false)
-            .create()
-        dlg.show()
-
-        lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                Updater.download(this@MainActivity, info) { done, total ->
-                    val text = if (total > 0) {
-                        getString(R.string.update_downloading_percent, (done * 100 / total).toInt())
-                    } else {
-                        getString(R.string.update_downloading_bytes, (done / 1048576).toInt())
-                    }
-                    runOnUiThread { dlg.setMessage(text) }
-                }
-            }
-            dlg.dismiss()
-
-            result.fold(
-                onSuccess = { file ->
-                    Diag.log("UPDATE", "下载完成并校验通过：${file.name}（${file.length() / 1024} KB）")
-                    toast(getString(R.string.toast_update_installing))
-                    if (canInstallPackages()) {
-                        installApk(file)
-                    } else {
-                        pendingInstallApk = file
-                        toast(getString(R.string.toast_need_install_permission))
-                        runCatching {
-                            startActivity(
-                                Intent(
-                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                    Uri.parse("package:$packageName")
-                                )
-                            )
-                        }
-                    }
-                },
-                onFailure = { e ->
-                    Diag.log("UPDATE", "下载/校验失败：${e.message}")
-                    toast(getString(R.string.toast_update_download_fail, e.message ?: e.javaClass.simpleName))
-                }
-            )
-        }
-    }
-
-    private fun installApk(file: File) {
-        try {
-            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-            val intent = Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            startActivity(intent)
-        } catch (e: Exception) {
-            Diag.log("UPDATE", "调起安装失败：${e.message}")
-            toast(getString(R.string.toast_update_install_fail, e.message ?: e.javaClass.simpleName))
-        }
+        updateController.onResume()
     }
 
     // ---------------- 解析 ----------------
@@ -347,23 +203,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun readClipboard(auto: Boolean) {
-        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-        val clip = cm.primaryClip
-        val text = if (clip != null && clip.itemCount > 0) {
-            clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
-        } else ""
-
+        val text = ClipboardHelper.readText(this)
         if (text.isBlank()) {
             if (!auto) toast(getString(R.string.toast_clipboard_empty))
             return
         }
-        // 自动模式下只认能处理的平台链接，避免无意义的剪贴板读取提示
-        val looksLikeLink = text.contains("douyin.com") || text.contains("iesdouyin.com") ||
-            text.contains("xiaohongshu.com") || text.contains("xhslink") ||
-            text.contains("mp.weixin.qq.com") ||
-            text.contains("weibo.com") || text.contains("weibo.cn") || text.contains("t.cn") ||
-            text.contains("zhuanlan.zhihu.com")
-        if (auto && !looksLikeLink) return
+        // 自动模式下只认已知平台的链接，避免无意义的剪贴板读取提示
+        if (auto && !Platforms.looksLikeSupported(text)) return
 
         b.etInput.setText(text)
         b.etInput.setSelection(text.length)
@@ -385,7 +231,7 @@ class MainActivity : AppCompatActivity() {
      * 去重：已在队列 / 正在下载的条目 [DownloadQueue.enqueue] 会跳过；返回 0 = 全在下载中 → toast。
      */
     private fun startDownload(post: MediaPost, indexes: List<Int>) {
-        val n = DownloadQueue.enqueue(this, post, indexes) { p, i -> buildName(p, i) }
+        val n = DownloadQueue.enqueue(this, post, indexes, DownloadNaming::baseName)
         if (n == 0) {
             toast(getString(R.string.toast_download_busy))
             return
@@ -411,19 +257,12 @@ class MainActivity : AppCompatActivity() {
         ensureStorage { startDownload(post, listOf(index)) }
     }
 
-    private fun buildName(post: MediaPost, index: Int): String {
-        val who = post.author.ifBlank { post.platform.id }
-            .replace(Regex("[\\\\/:*?\"<>|\\s]"), "_")
-            .take(16)
-        return "${who}_${post.id}_${index + 1}"
-    }
-
     // ---------------- 复制 ----------------
 
     private fun copyLinks(post: MediaPost) {
         val links = post.items.joinToString("\n") { it.url }
         if (links.isBlank()) return
-        setClipboard("post", links)
+        ClipboardHelper.writeText(this, "post", links)
         toast(getString(R.string.toast_copied))
     }
 
@@ -438,7 +277,7 @@ class MainActivity : AppCompatActivity() {
             post.items.joinToString("\n") { it.url }
         }
         if (text.isBlank()) return
-        setClipboard("links", text)
+        ClipboardHelper.writeText(this, "links", text)
         toast(getString(R.string.toast_copied))
     }
 
@@ -452,7 +291,7 @@ class MainActivity : AppCompatActivity() {
             toast(getString(R.string.toast_no_raw))
             return
         }
-        setClipboard("text", text)
+        ClipboardHelper.writeText(this, "text", text)
         toast(getString(R.string.toast_text_copied, text.length))
     }
 
@@ -463,13 +302,8 @@ class MainActivity : AppCompatActivity() {
             toast(getString(R.string.toast_no_raw))
             return
         }
-        setClipboard("raw", raw)
+        ClipboardHelper.writeText(this, "raw", raw)
         toast(getString(R.string.toast_raw_copied, raw.length))
-    }
-
-    private fun setClipboard(label: String, text: String) {
-        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-        cm.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 
     // ---------------- 杂项 ----------------

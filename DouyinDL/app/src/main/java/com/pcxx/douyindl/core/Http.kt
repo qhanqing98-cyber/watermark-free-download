@@ -1,6 +1,7 @@
 package com.pcxx.douyindl.core
 
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
 /**
@@ -36,4 +37,42 @@ object Http {
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
+
+    /**
+     * GET 文本（HTML / JSON）。失败返回 null，统一写 HTTP 日志。
+     *
+     * @param ua      按平台取（见文件头说明）
+     * @param referer 非空才加 Referer
+     * @param headers 额外请求头（Cookie / Accept / Accept-Language 等）
+     */
+    fun getText(
+        url: String,
+        ua: String = UA_MOBILE,
+        referer: String = "",
+        headers: Map<String, String> = emptyMap(),
+    ): String? = try {
+        val builder = Request.Builder().url(url).header("User-Agent", ua)
+        if (referer.isNotBlank()) builder.header("Referer", referer)
+        headers.forEach { (k, v) -> builder.header(k, v) }
+        page.newCall(builder.build()).execute().use { resp ->
+            Diag.log("HTTP", "GET ${resp.code} ${resp.request.url.toString().take(100)}")
+            if (!resp.isSuccessful) null else resp.body?.string()
+        }
+    } catch (e: Exception) {
+        Diag.log("HTTP", "抓取失败: ${e.message}")
+        null
+    }
+
+    /** 跟随短链重定向，返回最终 URL（移动 UA；失败返回 null） */
+    fun follow(url: String): String? = try {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", UA_MOBILE)
+            .header("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
+            .build()
+        page.newCall(req).execute().use { resp -> resp.request.url.toString() }
+    } catch (e: Exception) {
+        Diag.log("LINK", "短链跟随失败: ${e.message}")
+        null
+    }
 }

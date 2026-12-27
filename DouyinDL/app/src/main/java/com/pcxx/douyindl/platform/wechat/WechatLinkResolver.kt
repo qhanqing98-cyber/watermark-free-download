@@ -1,14 +1,12 @@
 package com.pcxx.douyindl.platform.wechat
 
 import com.pcxx.douyindl.core.Diag
-import com.pcxx.douyindl.core.Http
 import com.pcxx.douyindl.core.Urls
 import com.pcxx.douyindl.model.Platform
 import com.pcxx.douyindl.platform.LinkResolver
 import com.pcxx.douyindl.platform.ResolvedLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.Request
 
 /**
  * 微信公众号文章链接解析。
@@ -46,26 +44,5 @@ class WechatLinkResolver : LinkResolver {
     private companion object {
         val TOKEN = Regex("/s/([A-Za-z0-9_\\-]{6,})")
         val SN = Regex("[?&]sn=([0-9a-f]{16,})")
-    }
-}
-
-/** 文章页抓取：只要 HTML，不需要 WebView */
-internal object WechatFetch {
-
-    fun get(url: String): String? = try {
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", Http.UA_MOBILE)     // 不带 UA 会被判「环境异常」
-            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-            .header("Accept-Language", "zh-CN,zh;q=0.9")
-            .build()
-        Http.page.newCall(req).execute().use { resp ->
-            Diag.log("HTTP", "GET ${resp.code} ${resp.request.url.toString().take(100)}")
-            if (!resp.isSuccessful) return null
-            resp.body?.string()
-        }
-    } catch (e: Exception) {
-        Diag.log("HTTP", "公众号抓取失败: ${e.message}")
-        null
     }
 }

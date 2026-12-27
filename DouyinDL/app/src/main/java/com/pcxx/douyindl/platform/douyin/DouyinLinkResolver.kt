@@ -1,6 +1,5 @@
 package com.pcxx.douyindl.platform.douyin
 
-import com.pcxx.douyindl.core.Diag
 import com.pcxx.douyindl.core.Http
 import com.pcxx.douyindl.core.Urls
 import com.pcxx.douyindl.model.Platform
@@ -8,7 +7,6 @@ import com.pcxx.douyindl.platform.LinkResolver
 import com.pcxx.douyindl.platform.ResolvedLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.Request
 
 /**
  * 抖音链接解析：
@@ -44,7 +42,7 @@ class DouyinLinkResolver : LinkResolver {
         idFromUrl(url)?.let { id ->
             return@withContext ResolvedLink(platform, id, "https://www.douyin.com/video/$id")
         }
-        val finalUrl = follow(url) ?: return@withContext null
+        val finalUrl = Http.follow(url) ?: return@withContext null
         val id = idFromUrl(finalUrl) ?: return@withContext null
         ResolvedLink(platform, id, "https://www.douyin.com/video/$id")
     }
@@ -54,18 +52,5 @@ class DouyinLinkResolver : LinkResolver {
             p.find(url)?.let { return it.groupValues[1] }
         }
         return null
-    }
-
-    /** 跟随重定向，返回最终 URL（移动 UA，页面不参与渲染） */
-    private fun follow(url: String): String? = try {
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", Http.UA_MOBILE)
-            .header("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
-            .build()
-        Http.page.newCall(req).execute().use { resp -> resp.request.url.toString() }
-    } catch (e: Exception) {
-        Diag.log("LINK", "抖音短链跟随失败: ${e.message}")
-        null
     }
 }

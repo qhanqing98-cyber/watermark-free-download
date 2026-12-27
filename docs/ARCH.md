@@ -11,6 +11,8 @@ ui/           界面与流程编排（不认识任何平台细节）
   MainActivity      文本进 → Platforms → 逐条解析 → 列表 → 下载
   PostAdapter       一条作品一张卡片
   MediaAdapter      卡片内九宫格（保存中 / 已保存状态）
+  UpdateController  检查更新 → 弹窗 → 下载校验 → 调起安装（从 MainActivity 拆出）
+  ClipboardHelper   系统剪贴板读写薄封装
 
 platform/     平台接入层
   LinkResolver      接口：文本里有没有我的链接 + 短链跟随成 pageUrl
@@ -32,13 +34,17 @@ model/        平台无关模型
 
 core/         基础设施
   Diag              三路日志（logcat / 环形缓冲 / 界面回调），阶段名大写
-  Http              UA 常量（PC / mobile，**按平台取**）+ page / media 两个 OkHttp 客户端
+  Http              UA 常量（PC / mobile，**按平台取**）+ page / media 客户端 + getText / follow 公共请求
   PageJson          从 HTML 抠 `window.__INITIAL_STATE__`（括号配对 + 字符串状态机）
   Html              极简 HTML 工具：解实体 / 取属性（不引第三方解析库）
   Urls              从分享文案抠 URL
+  AppInfo           当前安装包 versionName / versionCode
+  WebViewUtil       evaluateJavascript 返回值反序列化 + WebView 安全销毁
 
 download/
-  Downloader        候选地址按序重试 + Content-Type 定扩展名 + 写 MediaStore（<album> 子目录）
+  Downloader        候选地址按序重试 + 实况 / HLS 调度；落盘交 GalleryWriter
+  GalleryWriter     Content-Type 定扩展名 + 写 MediaStore（<album> 子目录）
+  DownloadNaming    相册文件名规则（作者_作品id_序号）
   HlsDownloader     m3u8 → 最高码率变体 → 分片（AES-128 可解；fMP4/BYTERANGE 可拼）→ .ts 或 .mp4
   DownloadQueue     进程内下载队列（单例）：FIFO 一次一条、去重、取消、本轮计数；界面靠 Listener 同步状态
   DownloadService   前台服务（foregroundServiceType=dataSync）：通知栏「正在下载 x/y」+「取消下载」；队列空即停
@@ -46,7 +52,7 @@ download/
 update/
   Updater           检查更新：GitHub Releases releases/latest → 比版本名 → 下载 APK → 签名/版本号校验
 
-App.kt        Coil ImageLoader：按 host 注入平台 Referer
+App.kt        Coil ImageLoader：通过 Platform.refererForHost 注入平台 Referer
 ```
 
 ## 数据流
@@ -83,7 +89,7 @@ Platforms.parseAll 逐条：
 MediaPost ──> PostAdapter / MediaAdapter（Coil 预览，带 Referer）
    │
    ▼
-Downloader ──> MediaStore：Pictures|Movies/<Platform.album>
+Downloader ──> GalleryWriter ──> MediaStore：Pictures|Movies/<Platform.album>
 ```
 
 ## 平台差异（决定了为什么不能共用一条链路）
@@ -132,6 +138,7 @@ Downloader ──> MediaStore：Pictures|Movies/<Platform.album>
 - 小红书 HTTP 与兜底 → `platform/xhs/XhsHtmlParser.kt`
 - 公众号取标题 / 图片 / 原图地址 → `platform/wechat/WechatArticle.kt`
 - 平台分派 / 多链接 → `platform/Platforms.kt`
-- 保存位置 / 命名 / 扩展名 → `download/Downloader.kt`
-- 界面 → `ui/MainActivity.kt`、`ui/PostAdapter.kt`、`ui/MediaAdapter.kt`
-- 检查更新 / 安装包校验 → `update/Updater.kt`（界面侧在 `MainActivity.checkUpdate / downloadUpdate / installApk`）
+- 保存位置 / 扩展名 / 写相册 → `download/GalleryWriter.kt`
+- 下载重试 / 实况 / HLS 调度 → `download/Downloader.kt`；文件名 → `download/DownloadNaming.kt`
+- 界面 → `ui/MainActivity.kt`、`ui/PostAdapter.kt`、`ui/MediaAdapter.kt`、`ui/ClipboardHelper.kt`
+- 检查更新 / 安装包校验 → `update/Updater.kt`（界面侧在 `ui/UpdateController.kt`）

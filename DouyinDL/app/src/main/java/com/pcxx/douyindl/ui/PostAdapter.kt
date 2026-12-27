@@ -30,13 +30,16 @@ class PostAdapter(
     private val posts = mutableListOf<MediaPost>()
     private val mediaAdapters = HashMap<String, MediaAdapter>()
 
-    /** 已展开正文的纯文本作品 id */
+    /** 已展开正文的纯文本作品 key */
     private val expandedIds = mutableSetOf<String>()
+
+    /** 卡片状态 key 带平台前缀：不同平台可能出现相同的作品 id */
+    private fun keyOf(post: MediaPost): String = "${post.platform.id}:${post.id}"
 
     fun submit(list: List<MediaPost>) {
         posts.clear()
         posts.addAll(list)
-        val alive = posts.map { it.id }.toSet()
+        val alive = posts.map { keyOf(it) }.toSet()
         mediaAdapters.keys.retainAll(alive)
         expandedIds.retainAll(alive)
         notifyDataSetChanged()
@@ -48,14 +51,12 @@ class PostAdapter(
     }
 
     fun setItemSaving(post: MediaPost, index: Int, saving: Boolean) {
-        mediaAdapters[post.id]?.setSaving(index, saving)
+        mediaAdapters[keyOf(post)]?.setSaving(index, saving)
     }
 
     fun setItemSaved(post: MediaPost, index: Int) {
-        mediaAdapters[post.id]?.setSaved(index)
+        mediaAdapters[keyOf(post)]?.setSaved(index)
     }
-
-    fun indexOf(post: MediaPost): Int = posts.indexOfFirst { it.id == post.id }
 
     fun all(): List<MediaPost> = posts.toList()
 
@@ -67,7 +68,7 @@ class PostAdapter(
     override fun getItemCount(): Int = posts.size
 
     private fun mediaAdapterFor(post: MediaPost): MediaAdapter =
-        mediaAdapters.getOrPut(post.id) {
+        mediaAdapters.getOrPut(keyOf(post)) {
             MediaAdapter { itemIndex -> onSaveOne(post, itemIndex) }
         }
 
@@ -78,7 +79,6 @@ class PostAdapter(
         }
 
         fun bind(post: MediaPost) {
-            val ctx = b.root.context
             b.tvAuthor.text = post.authorLabel
             b.tvTitle.text = post.headline
             b.ivAvatar.load(post.authorAvatar) { crossfade(true) }
@@ -91,7 +91,7 @@ class PostAdapter(
             val ctx = b.root.context
             b.tvMeta.text = ctx.getString(R.string.label_meta_text, post.platform.label)
 
-            val expanded = post.id in expandedIds
+            val expanded = keyOf(post) in expandedIds
             b.tvBody.visibility = View.VISIBLE
             b.tvBody.text = post.desc
             b.tvBody.maxLines = if (expanded) Int.MAX_VALUE else BODY_COLLAPSED_LINES
@@ -99,7 +99,8 @@ class PostAdapter(
             b.tvToggle.visibility = View.VISIBLE
             b.tvToggle.text = ctx.getString(if (expanded) R.string.action_collapse else R.string.action_expand)
             b.tvToggle.setOnClickListener {
-                if (!expandedIds.add(post.id)) expandedIds.remove(post.id)
+                val key = keyOf(post)
+                if (!expandedIds.add(key)) expandedIds.remove(key)
                 val pos = bindingAdapterPosition
                 if (pos != RecyclerView.NO_POSITION) notifyItemChanged(pos)
             }

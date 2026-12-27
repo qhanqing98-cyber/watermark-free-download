@@ -546,3 +546,31 @@
 - ⚠️ 切后台 / 锁屏后下载是否继续（前台服务的目的）；Android 13+ 拒绝通知权限时是否仍能下（预期：能下但无通知）
 - ⚠️ 连点 / 不同作品混排入队的实际顺序；取消后状态文案
 - ⚠️ 进程被杀 → 队列清空（**没做持久化**）；没做断点续传
+
+## 工作区分层重构 + 冗余清理（仍为 v1.11.0） · 2026-12-27 · lead
+
+### 做了什么
+
+- 清理：删除过时的 `overview.md`；`DouyinDL-APK/` 只留当前版 `无水印下载_v1.11.0.apk`；
+  `research/` 删除未被文档引用的临时探针与本地大样本，保留 docs 引用的验证脚本及运行所需样本
+- 拆分 `MainActivity`：更新流程 → `ui/UpdateController.kt`，剪贴板 → `ui/ClipboardHelper.kt`，
+  版本信息 → `core/AppInfo.kt`；剪贴板自动识别改走 `Platforms.looksLikeSupported()`（UI 不再硬编码平台域名）
+- 平台知识收口：Coil Referer 映射从 `App.kt` 移到 `Platform.refererForHost()`；
+  公共 HTTP 抓取 / 短链跟随下沉到 `Http.getText()` / `Http.follow()`；
+  WebView 销毁与 JS 返回值反序列化下沉到 `core/WebViewUtil.kt`
+- 拆分 `Downloader`：相册写入与 MIME/扩展名判断 → `download/GalleryWriter.kt`，命名规则 → `download/DownloadNaming.kt`
+- 修复跨平台同 id 冲突：`DownloadQueue.Task.key` 与 `PostAdapter` 卡片状态 key 都加平台前缀
+- 删除未使用代码：`Platform.ofId`、`Platforms.resolverFor`、`DownloadCalls.activeCount`、
+  `DownloadQueue.queuedCount/runningTask`、`PostAdapter.indexOf`
+
+### 验证
+
+- `pwsh -File scripts/check.ps1` 退出码 0；验签通过；`versionCode=17 versionName=1.11.0`；源码/产物时间一致
+- 保留的本地等价逻辑脚本全部通过（exit 0）：`xhs_verify_kotlin_logic.js`、`wx_verify_kotlin_logic.js`、
+  `wx_verify_album_logic.js`、`wb_verify_kotlin_logic.js`、`wb_verify_live_logic.js`
+
+### 未验证（真机没连）
+
+- ⚠️ 真机回归：抖音 / 小红书 / 公众号 / 微博 / 知乎各一条链接的解析与下载（本轮只做结构与等价逻辑验证，未改解析/去水印规则）
+- ⚠️ 检查更新弹窗、下载、安装权限返回流程（代码从 MainActivity 搬迁，逻辑未改）
+- ⚠️ 剪贴板自动识别边界（改为 `LinkResolver.matches` 聚合后覆盖域名与原先基本一致）

@@ -11,6 +11,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.pcxx.douyindl.core.Diag
 import com.pcxx.douyindl.core.Http
+import com.pcxx.douyindl.core.WebViewUtil
 import com.pcxx.douyindl.model.MediaPost
 import com.pcxx.douyindl.model.Platform
 import com.pcxx.douyindl.platform.ParseEnv
@@ -174,7 +175,7 @@ class ZhihuParser : PostParser {
                     wv.evaluateJavascript(EXTRACT_JS) { raw ->
                         extracting = false
                         if (settled) return@evaluateJavascript
-                        val json = unquote(raw)
+                        val json = WebViewUtil.unquoteJs(raw)
                         val post = if (json.isNotBlank()) ZhihuArticle.parse(json, link.id) else null
                         if (post != null) {
                             Diag.log("PARSE", "知乎：正文 ${post.desc.length} 字 / 作者 ${post.author.ifBlank { "?" }}")
@@ -251,25 +252,7 @@ class ZhihuParser : PostParser {
             Diag.log("ERROR", "知乎解析异常: ${e.message}")
             null
         } finally {
-            webView?.let { wv ->
-                try {
-                    wv.stopLoading()
-                    container.removeView(wv)
-                    wv.destroy()
-                } catch (e: Exception) {
-                    Diag.log("WARN", "销毁 WebView 失败: ${e.message}")
-                }
-            }
-        }
-    }
-
-    /** evaluateJavascript 返回的是 JSON 字符串字面量，这里还原成原始文本 */
-    private fun unquote(raw: String?): String {
-        if (raw.isNullOrBlank() || raw == "null") return ""
-        return try {
-            org.json.JSONTokener(raw).nextValue() as? String ?: ""
-        } catch (e: Exception) {
-            ""
+            WebViewUtil.destroy(container, webView)
         }
     }
 }

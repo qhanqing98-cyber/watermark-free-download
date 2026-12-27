@@ -102,14 +102,12 @@ scripts/release.ps1  发版：构建 → 生成 update.json → push → 建 Git
 research/            抓取探针（Playwright / Node），复现结论用
 DouyinDL/            源码（Kotlin 单模块）
   app/src/main/java/com/pcxx/douyindl/
-    ui/          MainActivity · PostAdapter · MediaAdapter
-    platform/    Platforms（注册表）· douyin/ · xhs/ · wechat/ · weibo/ · zhihu/
+    ui/          MainActivity · PostAdapter · MediaAdapter · UpdateController · ClipboardHelper
+    platform/    Platforms（注册表）· douyin/ · xhs/ · wechat/ · weibo/ · zhihu/ · web/
     model/       Platform · MediaPost · MediaItem
-    core/        Diag · Http · PageJson · Html · Urls
-    download/    Downloader
+    core/        Diag · Http · PageJson · Html · Urls · AppInfo · WebViewUtil
+    download/    Downloader · GalleryWriter · DownloadNaming · HlsDownloader · DownloadQueue · DownloadService
     update/      Updater（GitHub Releases 检查更新 + 下载 + 签名校验）
-    platform/…/web/  WebSniffResolver · WebSniffParser · WebSniff
-    download/    Downloader · HlsDownloader（m3u8 → .ts）
 DouyinDL-APK/        交付给手机的安装包
 ```
 

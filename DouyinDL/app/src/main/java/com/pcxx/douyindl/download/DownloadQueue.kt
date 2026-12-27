@@ -72,12 +72,12 @@ object DownloadQueue {
         private set
 
     val isActive: Boolean get() = running != null || pending.isNotEmpty()
-    val queuedCount: Int get() = pending.size
-    val runningTask: Task? get() = running
 
-    fun keyOf(postId: String, index: Int): String = "$postId#$index"
+    /** 任务 key 带平台前缀：不同平台可能出现相同的作品 id */
+    private fun keyOf(platform: Platform, postId: String, index: Int): String =
+        "${platform.id}:$postId#$index"
 
-    fun contains(key: String): Boolean = running?.key == key || pending.any { it.key == key }
+    private fun contains(key: String): Boolean = running?.key == key || pending.any { it.key == key }
 
     /**
      * 入队（主线程调用）。[indexes] 里已在队列 / 正在下载的条目会被跳过。
@@ -102,7 +102,7 @@ object DownloadQueue {
         val added = ArrayList<Task>()
         for (i in indexes) {
             if (i !in post.items.indices) continue
-            val key = keyOf(post.id, i)
+            val key = keyOf(post.platform, post.id, i)
             if (contains(key)) continue
             val t = Task(key, post, i, nameOf(post, i), post.items[i], post.platform)
             pending.addLast(t)

@@ -9,6 +9,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.pcxx.douyindl.core.Diag
 import com.pcxx.douyindl.core.Http
+import com.pcxx.douyindl.core.WebViewUtil
 import com.pcxx.douyindl.model.MediaPost
 import com.pcxx.douyindl.model.Platform
 import com.pcxx.douyindl.platform.ParseEnv
@@ -17,7 +18,6 @@ import com.pcxx.douyindl.platform.ResolvedLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import okhttp3.Request
 import kotlin.coroutines.resume
 
 /**
@@ -69,23 +69,15 @@ class XhsHtmlParser : PostParser {
     }
 
     private suspend fun fetch(url: String): String? = withContext(Dispatchers.IO) {
-        try {
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", Http.UA_MOBILE)     // ★ 必须移动端 UA
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                .header("Accept-Language", "zh-CN,zh;q=0.9")
-                .header("Referer", Platform.XHS.referer)
-                .build()
-            Http.page.newCall(req).execute().use { resp ->
-                Diag.log("HTTP", "GET ${resp.code} ${resp.request.url.toString().take(100)}")
-                if (!resp.isSuccessful) return@withContext null
-                resp.body?.string()
-            }
-        } catch (e: Exception) {
-            Diag.log("HTTP", "小红书抓取失败: ${e.message}")
-            null
-        }
+        Http.getText(
+            url = url,
+            ua = Http.UA_MOBILE,                      // ★ 必须移动端 UA
+            referer = Platform.XHS.referer,
+            headers = mapOf(
+                "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Accept-Language" to "zh-CN,zh;q=0.9",
+            ),
+        )
     }
 
     /** 用 WebView 打开笔记页，直接读 `window.__INITIAL_STATE__`（比注入 hook 简单，失败率也低） */
@@ -126,7 +118,7 @@ class XhsHtmlParser : PostParser {
                     override fun onPageFinished(view: WebView?, u: String?) {
                         Diag.log("PAGE", "小红书兜底加载完成 ${u?.take(90)}")
                         view?.evaluateJavascript(STATE_JS) { raw ->
-                            val state = unquote(raw)
+                            val state = WebViewUtil.unquoteJs(raw)
                             if (state.isBlank() || state == "null") {
                                 Diag.log("PAGE", "小红书兜底：页面里没有 __INITIAL_STATE__")
                                 finish(null)
@@ -156,25 +148,7 @@ class XhsHtmlParser : PostParser {
             Diag.log("ERROR", "小红书网页兜底异常: ${e.message}")
             null
         } finally {
-            webView?.let { wv ->
-                try {
-                    wv.stopLoading()
-                    container.removeView(wv)
-                    wv.destroy()
-                } catch (e: Exception) {
-                    Diag.log("WARN", "销毁 WebView 失败: ${e.message}")
-                }
-            }
-        }
-    }
-
-    /** evaluateJavascript 返回的是 JSON 字符串字面量，这里还原成原始文本 */
-    private fun unquote(raw: String?): String {
-        if (raw.isNullOrBlank() || raw == "null") return ""
-        return try {
-            org.json.JSONTokener(raw).nextValue() as? String ?: ""
-        } catch (e: Exception) {
-            ""
+            WebViewUtil.destroy(container, webView)
         }
     }
 }

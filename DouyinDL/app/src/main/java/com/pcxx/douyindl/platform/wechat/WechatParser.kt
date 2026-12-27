@@ -1,6 +1,7 @@
 package com.pcxx.douyindl.platform.wechat
 
 import com.pcxx.douyindl.core.Diag
+import com.pcxx.douyindl.core.Http
 import com.pcxx.douyindl.model.MediaPost
 import com.pcxx.douyindl.model.Platform
 import com.pcxx.douyindl.platform.ParseEnv
@@ -27,7 +28,16 @@ class WechatParser : PostParser {
             Diag.log("ERROR", "公众号：pageUrl 为空")
             return null
         }
-        val html = withContext(Dispatchers.IO) { WechatFetch.get(link.pageUrl) } ?: return null
+        val html = withContext(Dispatchers.IO) {
+            Http.getText(
+                url = link.pageUrl,
+                ua = Http.UA_MOBILE,                  // 不带 UA 会被判「环境异常」
+                headers = mapOf(
+                    "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                    "Accept-Language" to "zh-CN,zh;q=0.9",
+                ),
+            )
+        } ?: return null
         Diag.log("STEP", "公众号 HTML ${html.length} 字符")
         if (SUSPEND_MARKERS.any { html.contains(it) }) {
             Diag.log("PARSE", "公众号：页面是提示页（文章被删 / 需在微信内打开 / 环境异常）")

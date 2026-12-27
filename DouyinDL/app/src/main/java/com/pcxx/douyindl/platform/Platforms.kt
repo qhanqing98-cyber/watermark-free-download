@@ -50,7 +50,12 @@ object Platforms {
 
     fun parserFor(platform: Platform): PostParser? = parsers[platform]
 
-    fun resolverFor(platform: Platform): LinkResolver? = resolvers.firstOrNull { it.platform == platform }
+    /**
+     * 文本里是否可能包含已知平台链接（自动读剪贴板用）。
+     * 不含通用网页兜底，避免剪贴板里任何 http 链接都触发自动粘贴。
+     */
+    fun looksLikeSupported(text: String): Boolean =
+        resolvers.any { it.platform != Platform.WEB && it.matches(text) }
 
     /**
      * 从一段文本里解析出所有可处理的作品。

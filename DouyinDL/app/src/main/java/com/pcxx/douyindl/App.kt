@@ -33,14 +33,9 @@ class App : Application(), ImageLoaderFactory {
             .readTimeout(25, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val req = chain.request()
-                val host = req.url.host
-                val platform = when {
-                    host.contains("douyin") || host.contains("amemv") || host.contains("byteimg") -> Platform.DOUYIN
-                    host.contains("xhscdn") || host.contains("xiaohongshu") || host.contains("xhslink") -> Platform.XHS
-                    else -> null
-                }
+                val referer = Platform.refererForHost(req.url.host)
                 val b = req.newBuilder().header("User-Agent", Http.UA_MOBILE)
-                platform?.let { b.header("Referer", it.referer) }
+                if (referer != null) b.header("Referer", referer)
                 chain.proceed(b.build())
             }
             .build()

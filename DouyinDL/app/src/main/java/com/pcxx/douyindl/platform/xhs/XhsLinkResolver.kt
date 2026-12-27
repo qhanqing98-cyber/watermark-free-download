@@ -8,7 +8,6 @@ import com.pcxx.douyindl.platform.LinkResolver
 import com.pcxx.douyindl.platform.ResolvedLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.Request
 
 /**
  * 小红书链接解析。
@@ -47,7 +46,7 @@ class XhsLinkResolver : LinkResolver {
             return@withContext ResolvedLink(platform, directId, url)
         }
 
-        val finalUrl = follow(url) ?: url
+        val finalUrl = Http.follow(url) ?: url
         val id = idFromUrl(finalUrl) ?: directId ?: run {
             Diag.log("LINK", "小红书：URL 里找不到 noteId ${finalUrl.take(90)}")
             return@withContext null
@@ -63,17 +62,5 @@ class XhsLinkResolver : LinkResolver {
             p.find(url)?.let { return it.groupValues[1] }
         }
         return null
-    }
-
-    private fun follow(url: String): String? = try {
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", Http.UA_MOBILE)
-            .header("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
-            .build()
-        Http.page.newCall(req).execute().use { resp -> resp.request.url.toString() }
-    } catch (e: Exception) {
-        Diag.log("LINK", "小红书短链跟随失败: ${e.message}")
-        null
     }
 }
