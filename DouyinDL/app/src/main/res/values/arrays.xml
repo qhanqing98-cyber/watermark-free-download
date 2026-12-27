@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App 内浏览器首页的内置常用网站（名称与地址一一对应） -->
+    <string-array name="browser_builtin_site_names">
+        <item>哔哩哔哩</item>
+        <item>腾讯视频</item>
+        <item>爱奇艺</item>
+        <item>优酷</item>
+        <item>芒果TV</item>
+        <item>西瓜视频</item>
+        <item>微博</item>
+        <item>小红书</item>
+        <item>抖音</item>
+        <item>快手</item>
+        <item>知乎</item>
+        <item>搜狐视频</item>
+    </string-array>
+    <string-array name="browser_builtin_site_urls">
+        <item>https://m.bilibili.com/</item>
+        <item>https://m.v.qq.com/</item>
+        <item>https://m.iqiyi.com/</item>
+        <item>https://m.youku.com/</item>
+        <item>https://m.mgtv.com/</item>
+        <item>https://www.ixigua.com/</item>
+        <item>https://m.weibo.cn/</item>
+        <item>https://www.xiaohongshu.com/</item>
+        <item>https://www.douyin.com/</item>
+        <item>https://www.kuaishou.com/</item>
+        <item>https://www.zhihu.com/</item>
+        <item>https://m.tv.sohu.com/</item>
+    </string-array>
+</resources>

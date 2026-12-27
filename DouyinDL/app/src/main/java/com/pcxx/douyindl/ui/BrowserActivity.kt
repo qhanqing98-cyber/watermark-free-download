@@ -2,6 +2,7 @@ package com.pcxx.douyindl.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.DialogInterface
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
@@ -17,6 +18,7 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.GridLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.pcxx.douyindl.R
 import com.pcxx.douyindl.core.Diag
@@ -24,6 +26,7 @@ import com.pcxx.douyindl.core.Http
 import com.pcxx.douyindl.core.Urls
 import com.pcxx.douyindl.core.WebViewUtil
 import com.pcxx.douyindl.databinding.ActivityBrowserBinding
+import com.pcxx.douyindl.databinding.DialogAddSiteBinding
 import com.pcxx.douyindl.download.DownloadNaming
 import com.pcxx.douyindl.download.DownloadQueue
 import com.pcxx.douyindl.model.MediaPost
@@ -53,6 +56,7 @@ class BrowserActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityBrowserBinding
     private lateinit var permissions: DownloadPermissions
+    private lateinit var siteAdapter: SiteAdapter
     private val sniffer = WebSniffer()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,18 +66,88 @@ class BrowserActivity : AppCompatActivity() {
 
         permissions = DownloadPermissions(this) { toast(getString(R.string.toast_permission)) }
 
+        setupSiteGrid()
         setupWebView()
         setupToolbar()
         setupSniffBar()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (b.webView.canGoBack()) b.webView.goBack() else finish()
+                when {
+                    b.homePanel.visibility == View.VISIBLE -> finish()
+                    b.webView.canGoBack() -> b.webView.goBack()
+                    else -> showHome()
+                }
             }
         })
 
         val startUrl = intent.getStringExtra(EXTRA_URL).orEmpty().trim()
-        if (startUrl.isNotBlank()) loadUrl(startUrl)
+        if (startUrl.isNotBlank()) loadUrl(startUrl) else showHome()
         refreshSniffUi()
+    }
+
+    // ---------------- 首页：常用网站 / 自定义网站 ----------------
+
+    private fun setupSiteGrid() {
+        siteAdapter = SiteAdapter(
+            onClick = { site -> loadUrl(site.url) },
+            onLongClick = { site -> onSiteLongClick(site) },
+        )
+        b.rvSites.layoutManager = GridLayoutManager(this, 4)
+        b.rvSites.adapter = siteAdapter
+        b.btnAddSite.setOnClickListener { showAddSiteDialog() }
+    }
+
+    private fun showHome() {
+        b.homePanel.visibility = View.VISIBLE
+        b.webView.visibility = View.GONE
+        b.etAddress.setText("")
+        b.etAddress.clearFocus()
+        hideKeyboard()
+        siteAdapter.submit(BrowserSites.all(this))
+    }
+
+    private fun showAddSiteDialog() {
+        val db = DialogAddSiteBinding.inflate(layoutInflater)
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.browser_site_add_title)
+            .setView(db.root)
+            .setNegativeButton(R.string.btn_later, null)
+            .setPositiveButton(R.string.browser_site_save, null)
+            .show()
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.setOnClickListener {
+            val name = db.etSiteName.text?.toString().orEmpty().trim()
+            val rawUrl = db.etSiteUrl.text?.toString().orEmpty().trim()
+            if (name.isBlank()) {
+                toast(getString(R.string.browser_site_name_empty))
+                return@setOnClickListener
+            }
+            val url = normalizeUrl(rawUrl)
+            if (url == null) {
+                toast(getString(R.string.browser_site_url_invalid))
+                return@setOnClickListener
+            }
+            BrowserSites.add(this, name, url)
+            siteAdapter.submit(BrowserSites.all(this))
+            toast(getString(R.string.browser_site_added))
+            dialog.dismiss()
+        }
+    }
+
+    private fun onSiteLongClick(site: BrowserSite) {
+        if (site.builtin) {
+            toast(getString(R.string.browser_site_builtin_tip))
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.browser_site_delete_title)
+            .setMessage(getString(R.string.browser_site_delete_confirm, site.name))
+            .setNegativeButton(R.string.btn_later, null)
+            .setPositiveButton(R.string.browser_site_delete) { _, _ ->
+                BrowserSites.remove(this, site.id)
+                siteAdapter.submit(BrowserSites.all(this))
+                toast(getString(R.string.browser_site_deleted))
+            }
+            .show()
     }
 
     private fun setupWebView() {
@@ -140,6 +214,7 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     private fun setupToolbar() {
+        b.btnHome.setOnClickListener { showHome() }
         b.btnBack.setOnClickListener { if (b.webView.canGoBack()) b.webView.goBack() }
         b.btnForward.setOnClickListener { if (b.webView.canGoForward()) b.webView.goForward() }
         b.btnRefresh.setOnClickListener { b.webView.reload() }
@@ -166,11 +241,7 @@ class BrowserActivity : AppCompatActivity() {
     /** 把用户输入整理成可加载的 URL：缺协议补 https://；无效返回 null */
     private fun normalizeUrl(raw: String): String? {
         val extracted = Urls.extract(raw).firstOrNull() ?: raw
-        val withScheme = when {
-            extracted.startsWith("http://") || extracted.startsWith("https://") -> extracted
-            extracted.startsWith("//") -> "https:$extracted"
-            else -> "https://$extracted"
-        }
+        val withScheme = BrowserSites.normalizeUrl(extracted)
         return runCatching {
             val uri = Uri.parse(withScheme)
             if (uri.host.isNullOrBlank()) null else withScheme
@@ -179,6 +250,8 @@ class BrowserActivity : AppCompatActivity() {
 
     private fun loadUrl(url: String) {
         val clean = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://$url"
+        b.homePanel.visibility = View.GONE
+        b.webView.visibility = View.VISIBLE
         Diag.log("PAGE", "浏览器打开 ${clean.take(100)}")
         b.webView.loadUrl(clean)
     }

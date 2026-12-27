@@ -106,4 +106,24 @@
     <string name="browser_toast_queued">已加入下载队列 %1$d 项，进度见通知栏</string>
     <string name="browser_toast_no_selection">没有选中任何视频</string>
     <string name="browser_toast_invalid_url">请输入有效的网址</string>
+
+    <!-- 浏览器首页 / 常用网站 -->
+    <string name="browser_btn_home">首页</string>
+    <string name="browser_symbol_home">⌂</string>
+    <string name="browser_home_title">网页嗅探浏览</string>
+    <string name="browser_home_subtitle">选择常用网站或输入网址；播放视频后底部可一键下载</string>
+    <string name="browser_home_sites">常用网站</string>
+    <string name="browser_add_site">＋ 添加网站</string>
+    <string name="browser_site_add_title">添加网站</string>
+    <string name="browser_site_name_hint">网站名称</string>
+    <string name="browser_site_url_hint">网址（如 https://example.com）</string>
+    <string name="browser_site_save">保存</string>
+    <string name="browser_site_name_empty">请填写网站名称</string>
+    <string name="browser_site_url_invalid">请输入有效的网址</string>
+    <string name="browser_site_added">已添加到首页</string>
+    <string name="browser_site_delete_title">删除网站</string>
+    <string name="browser_site_delete_confirm">删除「%1$s」？</string>
+    <string name="browser_site_delete">删除</string>
+    <string name="browser_site_deleted">已删除</string>
+    <string name="browser_site_builtin_tip">内置网站不可删除</string>
 </resources>

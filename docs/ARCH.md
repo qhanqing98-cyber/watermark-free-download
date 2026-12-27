@@ -13,7 +13,9 @@ ui/           界面与流程编排（不认识任何平台细节）
   MediaAdapter      卡片内九宫格（保存中 / 已保存状态）
   UpdateController  检查更新 → 弹窗 → 下载校验 → 调起安装（从 MainActivity 拆出）
   ClipboardHelper   系统剪贴板读写薄封装
-  BrowserActivity   App 内网页浏览 + 嗅探：底部一键下载 / 勾选下载（复用 WebSniffer + DownloadQueue）
+  BrowserActivity   App 内网页浏览 + 嗅探：首页常用网站 / 自定义网站 + 底部一键下载 / 勾选下载
+  BrowserSites      浏览器首页网站数据（内置 arrays.xml + 自定义 SharedPreferences JSON）
+  SiteAdapter       浏览器首页网站网格适配器
   DownloadPermissions 下载前权限（存储 / 通知，主界面与浏览器共用）
 
 platform/     平台接入层

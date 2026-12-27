@@ -609,3 +609,24 @@
 - `pwsh -File scripts/check.ps1 -Publish` 退出码 0；验签通过；交付包 `DouyinDL-APK/无水印下载_v2.1.0.apk`；旧的 `无水印下载_v2.0.0.apk` 已移除
 - 已提交并推送 main，创建 GitHub Release `v2.1.0`，上传 APK 与 `update.json` 并回读核对
 - 真机未连，浏览器模式实际嗅探 / 下载未做真机验证
+
+## v2.2.0 界面优化 + 浏览器常用网站 / 自定义网站 · 2026-12-27 · lead
+
+### 做了什么
+
+- 主界面视觉优化：渐变圆角标题栏（`bg_header`）、页面底色 `surface_bg`、输入卡片 / 作品卡片统一圆角 + 阴影 + 白底、
+  「浏览网页（嗅探视频）」改为描边主按钮、图片序号 / 已存角标圆角化
+- 浏览器新增首页（`homePanel`）：12 个内置主流视频 / 内容网站网格（名称与地址在 `arrays.xml`），
+  支持「＋ 添加网站」新建自定义站点（名称 + 网址，SharedPreferences JSON 持久化），长按自定义站点确认删除；
+  顶部新增「首页」按钮，系统返回在首页时退出、页面内先回退网页历史
+- 浏览器底部嗅探栏改为圆角浮层卡片；地址栏补协议逻辑统一到 `BrowserSites.normalizeUrl`
+
+### 验证
+
+- `pwsh -File scripts/check.ps1 -Publish` 退出码 0；验签通过；`versionCode=20 versionName=2.2.0`；
+  交付包 `DouyinDL-APK/无水印下载_v2.2.0.apk`（旧 `v2.1.0` 本地包已移除；GitHub Release v2.1.0 不受影响）
+
+### 未验证（真机没连）
+
+- ⚠️ 真机界面观感 / 浏览器首页点击、添加、长按删除、自定义站点持久化未实测
+- ⚠️ 内置站点在 WebView 移动 UA 下的可用性未逐个验证（部分站点可能要求登录或 App 内打开）

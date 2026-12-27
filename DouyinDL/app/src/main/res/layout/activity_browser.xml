@@ -3,18 +3,33 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@color/surface_bg"
     android:orientation="vertical">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/brand"
+        android:background="@drawable/bg_header"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="4dp"
-        android:paddingTop="6dp"
+        android:paddingTop="8dp"
         android:paddingEnd="6dp"
-        android:paddingBottom="6dp">
+        android:paddingBottom="8dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnHome"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:contentDescription="@string/browser_btn_home"
+            android:minWidth="0dp"
+            android:minHeight="40dp"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:text="@string/browser_symbol_home"
+            android:textColor="@color/white"
+            android:textSize="18sp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnBack"
@@ -24,8 +39,8 @@
             android:contentDescription="@string/browser_btn_back"
             android:minWidth="0dp"
             android:minHeight="40dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
             android:text="@string/browser_symbol_back"
             android:textColor="@color/white"
             android:textSize="20sp" />
@@ -38,8 +53,8 @@
             android:contentDescription="@string/browser_btn_forward"
             android:minWidth="0dp"
             android:minHeight="40dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
             android:text="@string/browser_symbol_forward"
             android:textColor="@color/white"
             android:textSize="20sp" />
@@ -52,11 +67,11 @@
             android:contentDescription="@string/browser_btn_refresh"
             android:minWidth="0dp"
             android:minHeight="40dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
             android:text="@string/browser_symbol_refresh"
             android:textColor="@color/white"
-            android:textSize="18sp" />
+            android:textSize="17sp" />
 
         <EditText
             android:id="@+id/etAddress"
@@ -81,8 +96,8 @@
             android:layout_marginStart="2dp"
             android:minWidth="0dp"
             android:minHeight="40dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
             android:text="@string/browser_btn_go"
             android:textColor="@color/white"
             android:textSize="13sp" />
@@ -96,6 +111,64 @@
         android:max="100"
         android:visibility="gone" />
 
+    <!-- 首页：常用网站网格 + 添加自定义网站 -->
+    <ScrollView
+        android:id="@+id/homePanel"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/browser_home_title"
+                android:textColor="@color/ink"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/browser_home_subtitle"
+                android:textColor="@color/ink_soft"
+                android:textSize="12sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:text="@string/browser_home_sites"
+                android:textColor="@color/ink"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvSites"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:nestedScrollingEnabled="false"
+                android:overScrollMode="never" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnAddSite"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/browser_add_site" />
+        </LinearLayout>
+    </ScrollView>
+
     <WebView
         android:id="@+id/webView"
         android:layout_width="match_parent"
@@ -105,14 +178,15 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/white"
+        android:background="@drawable/bg_sniff_bar"
+        android:clipToOutline="true"
         android:elevation="8dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="6dp"
-        android:paddingTop="4dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="4dp">
+        android:paddingStart="8dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="6dp">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSniffList"
