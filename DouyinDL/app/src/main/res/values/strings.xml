@@ -100,7 +100,7 @@
     <string name="browser_btn_sniff_clear">清空</string>
     <string name="browser_btn_sniff_download">一键下载</string>
     <string name="browser_sniff_dialog_title">选择要下载的视频</string>
-    <string name="browser_sniff_item">%1$d. [%2$s] %3$s</string>
+    <string name="browser_sniff_item">%1$d. %2$s（%3$s）</string>
     <string name="browser_sniff_download_selected">下载选中</string>
     <string name="browser_toast_nothing_sniffed">还没有嗅探到视频，先播放一下页面里的视频</string>
     <string name="browser_toast_queued">已加入下载队列 %1$d 项，进度见通知栏</string>
@@ -126,4 +126,43 @@
     <string name="browser_site_delete">删除</string>
     <string name="browser_site_deleted">已删除</string>
     <string name="browser_site_builtin_tip">内置网站不可删除</string>
+
+    <!-- 底部导航 -->
+    <string name="tab_parse">解析</string>
+    <string name="tab_browser">浏览</string>
+    <string name="tab_downloads">下载</string>
+    <string name="tab_settings">设置</string>
+
+    <!-- 下载中心 -->
+    <string name="downloads_subtitle">下载队列与本轮记录</string>
+    <string name="downloads_idle_title">当前没有进行中的下载</string>
+    <string name="downloads_idle_sub">解析页或浏览页点保存后，会在这里显示进度</string>
+    <string name="downloads_list_title">任务记录</string>
+    <string name="downloads_clear_history">清空记录</string>
+    <string name="downloads_empty">还没有下载记录</string>
+    <string name="downloads_copy_link">复制直链</string>
+    <string name="downloads_state_queued">排队中</string>
+    <string name="downloads_state_running">下载中</string>
+    <string name="downloads_state_done">已保存</string>
+    <string name="downloads_state_failed">失败</string>
+    <string name="downloads_state_cancelled">已取消</string>
+    <string name="downloads_meta">%1$s · 第 %2$d 项</string>
+    <string name="downloads_active_title">正在下载</string>
+    <string name="downloads_history_count">本轮已结束 %1$d 项</string>
+
+    <!-- 设置页 -->
+    <string name="settings_update_title">版本更新</string>
+    <string name="settings_diag_title">诊断与日志</string>
+    <string name="settings_copy_log">复制日志</string>
+    <string name="settings_browser_title">浏览器数据</string>
+    <string name="settings_browser_desc">清除网页缓存和用户自定义网站（内置常用网站保留）</string>
+    <string name="settings_browser_clear">清除浏览器缓存与自定义网站</string>
+    <string name="settings_browser_cleared">已清除浏览器缓存与自定义网站</string>
+    <string name="settings_about_title">关于</string>
+    <string name="settings_about_text">无水印下载 · 个人自用工具\n支持：抖音 / 小红书 / 微信公众号 / 微博 / 知乎 / 通用网页视频\n保存位置：相册 Pictures|Movies/对应平台目录\n提示：仅用于备份公开内容，请尊重原作者版权</string>
+    <string name="settings_log_copied">日志已复制</string>
+    <string name="settings_log_empty">暂无日志</string>
+    <string name="settings_clear_browser_confirm">确定清除网页缓存和所有自定义网站吗？内置常用网站会保留。</string>
+    <string name="settings_version">版本 v%1$s</string>
+    <string name="settings_current_version">当前版本 v%1$s</string>
 </resources>

@@ -8,15 +8,20 @@
 
 ```
 ui/           界面与流程编排（不认识任何平台细节）
-  MainActivity      文本进 → Platforms → 逐条解析 → 列表 → 下载
+  MainActivity      外壳：底部导航（解析/浏览/下载/设置）+ 四个常驻 Fragment（show/hide 保留状态）+ 分享意图分发
+  HomeFragment      「解析」页：文本进 → Platforms → 逐条解析 → 列表 → 下载
+  BrowserFragment   「浏览」页：首页常用网站 / 自定义网站 + 网页嗅探 + 底部一键下载 / 按标题勾选下载
+  DownloadsFragment 「下载」页：当前队列 + 本轮下载记录（复制直链 / 清空记录 / 取消全部）
+  SettingsFragment  「设置」页：检查更新 / 诊断模式与日志 / 清除浏览器数据 / 关于
   PostAdapter       一条作品一张卡片
   MediaAdapter      卡片内九宫格（保存中 / 已保存状态）
-  UpdateController  检查更新 → 弹窗 → 下载校验 → 调起安装（从 MainActivity 拆出）
+  DownloadTaskAdapter 下载页任务 / 记录卡片
+  UpdateController  检查更新 → 弹窗 → 下载校验 → 调起安装（由 SettingsFragment 创建）
   ClipboardHelper   系统剪贴板读写薄封装
-  BrowserActivity   App 内网页浏览 + 嗅探：首页常用网站 / 自定义网站 + 底部一键下载 / 勾选下载
   BrowserSites      浏览器首页网站数据（内置 arrays.xml + 自定义 SharedPreferences JSON）
   SiteAdapter       浏览器首页网站网格适配器
-  DownloadPermissions 下载前权限（存储 / 通知，主界面与浏览器共用）
+  SettingsStore     应用设置（诊断模式开关，SharedPreferences）
+  DownloadPermissions 下载前权限（存储 / 通知，解析页与浏览页共用）
 
 platform/     平台接入层
   LinkResolver      接口：文本里有没有我的链接 + 短链跟随成 pageUrl

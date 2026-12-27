@@ -3,7 +3,7 @@
 把**抖音 / 小红书 / 微信公众号 / 微博**里的图文、视频无水印内容存到手机相册；知乎专栏文章可提取标题 + 正文文本一键复制。复制分享链接 → 打开 App → 解析 → 保存，全程不需要电脑。
 
 - 包名 `com.pcxx.douyindl`（沿用旧名，可覆盖安装旧版）
-- 当前版本 **v2.2.0**（界面优化 + 浏览器常用网站 / 自定义网站）；安装包：`DouyinDL-APK/无水印下载_v2.2.0.apk`
+- 当前版本 **v2.3.0**（黑色青绿主题 + 底部功能栏 + 下载中心 + 嗅探标题展示）；安装包：`DouyinDL-APK/无水印下载_v2.3.0.apk`
 
 ---
 
@@ -18,10 +18,14 @@
 
 **方式 B：分享直达**：在抖音 / 小红书里「分享 → 更多」→ 选「无水印下载」，App 自动打开并解析。
 
-**方式 C：App 内浏览网页嗅探**：点输入卡片下方「浏览网页（嗅探视频）」→ 首页有常用网站网格（哔哩哔哩 / 腾讯视频 /
-爱奇艺 / 优酷 / 芒果TV / 西瓜视频 / 微博 / 小红书 / 抖音 / 快手 / 知乎 / 搜狐视频），也可点「＋ 添加网站」新建自己的站点
-（长按自定义站点可删除）→ 打开网页播放视频 → 底部显示「已嗅探 N 个视频」→ 点「一键下载」把全部地址存到相册
-（点「已嗅探 N 个视频」可勾选其中几条再下）。嗅探跨页面累计，可点「清空」重来；下载仍走全局下载队列 / 通知栏进度。
+**方式 C：App 内浏览网页嗅探**：底部功能栏切到「浏览」（或解析页点「浏览网页（嗅探视频）」）→ 首页有常用网站网格
+（哔哩哔哩 / 腾讯视频 / 爱奇艺 / 优酷 / 芒果TV / 西瓜视频 / 微博 / 小红书 / 抖音 / 快手 / 知乎 / 搜狐视频），也可点
+「＋ 添加网站」新建自己的站点（长按自定义站点可删除）→ 打开网页播放视频 → 底部显示「已嗅探 N 个视频」→ 点「一键下载」
+把全部地址存到相册（点「已嗅探 N 个视频」可按视频标题勾选其中几条再下）。嗅探跨页面累计，可点「清空」重来；下载进度在
+「下载」页与通知栏查看。
+
+**底部功能栏**：解析（粘贴 / 分享解析下载）· 浏览（网页嗅探）· 下载（当前队列 + 本轮记录，可取消 / 复制直链 / 清空记录）·
+设置（检查更新、诊断模式与日志、清除浏览器缓存与自定义网站、关于）。
 
 **检查更新**：标题栏右上角「检查更新」→ 读 GitHub Releases 最新版本的 `update.json`（`qhanqing98-cyber/watermark-free-download`，地址 `releases/latest/download/update.json`，不走 API）
 → 有新版弹窗显示更新说明 →「立即更新」下载 APK → 校验包名 / 签名证书 / versionCode 后调起系统安装界面
@@ -107,7 +111,7 @@ scripts/release.ps1  发版：构建 → 生成 update.json → push → 建 Git
 research/            抓取探针（Playwright / Node），复现结论用
 DouyinDL/            源码（Kotlin 单模块）
   app/src/main/java/com/pcxx/douyindl/
-    ui/          MainActivity · BrowserActivity · PostAdapter · MediaAdapter · UpdateController · ClipboardHelper · DownloadPermissions
+    ui/          MainActivity（底部导航外壳）· HomeFragment · BrowserFragment · DownloadsFragment · SettingsFragment · 各类 Adapter / 辅助
     platform/    Platforms（注册表）· douyin/ · xhs/ · wechat/ · weibo/ · zhihu/ · web/（WebSniffer 共用采集器）
     model/       Platform · MediaPost · MediaItem
     core/        Diag · Http · PageJson · Html · Urls · AppInfo · WebViewUtil

@@ -47,6 +47,7 @@
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize">
 
@@ -89,12 +90,5 @@
                 <data android:scheme="https" android:host="www.zhihu.com" />
             </intent-filter>
         </activity>
-
-        <!-- App 内网页浏览 + 视频嗅探模式（不导出，仅主界面进入） -->
-        <activity
-            android:name=".ui.BrowserActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
-            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

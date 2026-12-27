@@ -79,7 +79,7 @@
 ## 通用网页视频嗅探（platform/web + download/HlsDownloader）
 
 - 兜底平台 `Platform.WEB("web","网页","网页下载", referer="")`。`Platforms.resolveAll` 里**平台专属解析器先认领 URL，剩下的 http(s) 链接**才进 `WebSniffResolver`——别把它放到普通循环里，否则抖音等链接会被吞
-- 抓法（`WebSniffParser` / `WebSniffer`）：隐藏 WebView（UA_MOBILE）打开页面 → `shouldInterceptRequest` 记 URL（后台线程，用 ConcurrentHashMap）；`onPageFinished` 再 `evaluateJavascript` 问 `<video>/<source>` + `performance` 资源；页面完成后 6s 收网、总超时 25s。采集逻辑在 `WebSniffer`，与 App 内浏览器模式（`ui/BrowserActivity`）共用；浏览器底部「一键下载」把捕获地址打包成 `Platform.WEB` 的 `MediaPost` 交给 `DownloadQueue`
+- 抓法（`WebSniffParser` / `WebSniffer`）：隐藏 WebView（UA_MOBILE）打开页面 → `shouldInterceptRequest` 记 URL（后台线程，用 ConcurrentHashMap）；`onPageFinished` 再 `evaluateJavascript` 问 `<video>/<source>` + `performance` 资源；页面完成后 6s 收网、总超时 25s。采集逻辑在 `WebSniffer`，与 App 内浏览页（`ui/BrowserFragment`）共用；浏览器底部「一键下载」把捕获地址打包成 `Platform.WEB` 的 `MediaPost` 交给 `DownloadQueue`；嗅探列表按视频标题（页面标题 > 文件名 > 域名）展示，不直接给用户看链接
 - 只有 `.m3u8`（`hls=true`）与 `.mp4/.m4v/.mov/.webm/.flv/.mkv` 算视频；`.ts` 分片、图片、`blob:`、`data:` 一律不抓
 - Referer：`MediaItem.referer`（页面地址）。`Downloader.downloadOne` 用 `item.referer.ifBlank { platform.referer }`，空就不加该头
 - 下载：`Downloader.download` 看到 `item.hls` → `downloadHls` → `HlsDownloader.fetchToTemp`（master 选最高 BANDWIDTH → 逐片 → AES-128 可解）→ 返回 `Output(file, ext, mime)`：TS 分片存 `.ts`/`video/mp2t`，**fMP4（`#EXT-X-MAP`）存 `.mp4`/`video/mp4`**；**`#EXT-X-BYTERANGE` 发 Range，回 200 就本地切片** → 删临时文件
@@ -90,7 +90,7 @@
 ## 下载队列 / 后台（download/DownloadQueue + DownloadService）
 
 - `DownloadQueue`（object）：`pending` 队列 + 一条 `runLoop` 工人协程，**一次只下一条**；`Task.key = "platform:postId#index"`（带平台前缀，避免跨平台同 id 冲突）；`enqueue` 去重（返回 0 → 界面 toast「正在下载中」）；`cancelAll` 清排队 + `DownloadCalls.cancelAll()` + `worker.cancel()`
-- 界面不再自己起下载协程：`MainActivity.startDownload → DownloadQueue.enqueue(...)`；`DownloadQueue.listener` 回调任务状态（RUNNING/DONE/FAILED/CANCELLED）→ 九宫格 + 状态行 + 「取消下载」按钮
+- 界面不再自己起下载协程：`HomeFragment.startDownload → DownloadQueue.enqueue(...)`；`DownloadQueue` 支持多监听（`addListener/removeListener`），回调任务状态（RUNNING/DONE/FAILED/CANCELLED）→ 解析页九宫格 + 状态行，同时驱动下载页队列与 `history()`（本轮最多 50 条，仅内存）
 - `DownloadService` 前台服务（`foregroundServiceType="dataSync"`，manifest 要 `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_DATA_SYNC` + `POST_NOTIFICATIONS`）：队列活跃时 `start`，通知栏进度 + `ACTION_CANCEL` → `cancelAll()`；队列空 `stop`；`refresh()` 刷新通知
 - Android 13+ 首次下载请求 `POST_NOTIFICATIONS`（拒绝不影响下载，只是没通知）
 - **不持久化**：进程被杀队列即丢，没有断点续传（别写成「支持后台续传」）

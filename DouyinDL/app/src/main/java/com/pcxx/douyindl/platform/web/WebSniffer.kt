@@ -11,8 +11,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
+/** 一条嗅探到的视频：地址 + Referer + 给用户看的标题 */
+data class SniffEntry(
+    val url: String,
+    val referer: String,
+    val title: String,
+)
+
 /**
- * 网页视频嗅探的采集器：隐藏解析器 [WebSniffParser] 与可见浏览器 [com.pcxx.douyindl.ui.BrowserActivity] 共用。
+ * 网页视频嗅探的采集器：隐藏解析器 [WebSniffParser] 与浏览器页签 [com.pcxx.douyindl.ui.BrowserFragment] 共用。
  *
  * 抓两种：
  *   - HLS 播放列表（`.m3u8`，`hls=true`，下载时由 HlsDownloader 拼成 .ts）
@@ -52,7 +59,7 @@ class WebSniffer {
         try {
             val o = JSONObject(s)
             val t = o.optString("title")
-            if (t.isNotBlank() && pageTitle.isBlank()) pageTitle = t
+            if (t.isNotBlank()) pageTitle = t
             val arr = o.optJSONArray("urls") ?: return
             for (i in 0 until arr.length()) {
                 val u = arr.optString(i)
@@ -65,11 +72,17 @@ class WebSniffer {
 
     fun count(): Int = seen.size
 
-    /** 当前捕获结果：HLS 在前、直接文件在后，最多 [MAX_ITEMS] 条（url -> referer） */
-    fun entries(): List<Pair<String, String>> {
+    /** 当前捕获结果：HLS 在前、直接文件在后，最多 [MAX_ITEMS] 条；每条带用户可读标题 */
+    fun entries(): List<SniffEntry> {
         val hls = seen.keys.filter { WebSniff.kindOf(it) == "hls" }
         val files = seen.keys.filter { WebSniff.kindOf(it) == "file" }
-        return (hls + files).distinct().take(MAX_ITEMS).map { it to (seen[it] ?: pageUrl) }
+        return (hls + files).distinct().take(MAX_ITEMS).map { u ->
+            SniffEntry(
+                url = u,
+                referer = seen[u] ?: pageUrl,
+                title = titleFor(u),
+            )
+        }
     }
 
     fun clear() {
@@ -85,34 +98,34 @@ class WebSniffer {
     fun buildPost(
         id: String,
         fallbackTitle: String = "",
-        snapshot: List<Pair<String, String>>? = null,
+        snapshot: List<SniffEntry>? = null,
     ): MediaPost? {
         val ordered = (snapshot ?: entries()).take(MAX_ITEMS)
         if (ordered.isEmpty()) {
             Diag.log("RESULT", "网页嗅探：没拦到视频地址（页面可能走 blob / 加密流 / 还没开始播）")
             return null
         }
-        val items = ordered.map { (u, ref) ->
-            val kind = WebSniff.kindOf(u) ?: "file"
+        val items = ordered.map { e ->
+            val kind = WebSniff.kindOf(e.url) ?: "file"
             MediaItem(
                 kind = MediaKind.VIDEO,
-                url = u,
-                ext = if (kind == "hls") "ts" else WebSniff.extOf(u),
-                referer = ref,
+                url = e.url,
+                ext = if (kind == "hls") "ts" else WebSniff.extOf(e.url),
+                referer = e.referer,
                 hls = kind == "hls",
             )
         }
-        val host = runCatching { Uri.parse(pageUrl).host.orEmpty() }.getOrDefault("")
+        val host = host()
         val title = pageTitle.ifBlank { fallbackTitle }.ifBlank { host }.ifBlank { "网页视频" }
 
         val raw = JSONObject().apply {
             put("pageUrl", pageUrl)
             put("title", pageTitle)
             val arr = JSONArray()
-            ordered.forEach { arr.put(it.first) }
+            ordered.forEach { arr.put(it.url) }
             put("urls", arr)
         }
-        val hlsCount = ordered.count { WebSniff.kindOf(it.first) == "hls" }
+        val hlsCount = ordered.count { WebSniff.kindOf(it.url) == "hls" }
         Diag.log("RESULT", "网页嗅探：${ordered.size} 个视频地址（hls $hlsCount / 文件 ${ordered.size - hlsCount}）")
         return MediaPost(
             platform = Platform.WEB,
@@ -122,6 +135,19 @@ class WebSniffer {
             items = items,
             rawJson = raw.toString(),
         )
+    }
+
+    private fun host(): String =
+        runCatching { Uri.parse(pageUrl).host.orEmpty() }.getOrDefault("")
+
+    /** 给用户看的视频标题：页面标题 > 文件名 > 域名 > 「网页视频」 */
+    private fun titleFor(url: String): String {
+        if (pageTitle.isNotBlank()) return pageTitle
+        val file = url.substringBefore('?').substringBefore('#').substringAfterLast('/')
+        val name = file.substringBeforeLast('.')
+        val generic = setOf("index", "playlist", "master", "video", "media")
+        if (name.isNotBlank() && name.length in 4..80 && name.lowercase() !in generic) return name
+        return host().ifBlank { "网页视频" }
     }
 
     companion object {

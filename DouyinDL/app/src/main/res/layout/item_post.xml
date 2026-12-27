@@ -4,10 +4,10 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginTop="12dp"
-    app:cardBackgroundColor="@color/white"
+    app:cardBackgroundColor="@color/surface"
     app:cardCornerRadius="16dp"
-    app:cardElevation="1dp"
-    app:strokeColor="#12000000"
+    app:cardElevation="0dp"
+    app:strokeColor="@color/stroke"
     app:strokeWidth="1dp">
 
     <LinearLayout
@@ -26,7 +26,7 @@
                 android:id="@+id/ivAvatar"
                 android:layout_width="38dp"
                 android:layout_height="38dp"
-                android:background="@color/surface_bg"
+                android:background="@color/surface_high"
                 android:contentDescription="@string/cd_avatar"
                 android:scaleType="centerCrop" />
 
@@ -43,6 +43,7 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="1"
+                    android:textColor="@color/ink"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
@@ -51,6 +52,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
+                    android:textColor="@color/ink_soft"
                     android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
@@ -62,6 +64,7 @@
             android:layout_marginTop="8dp"
             android:ellipsize="end"
             android:maxLines="2"
+            android:textColor="@color/ink"
             android:textSize="13sp" />
 
         <!-- 纯文本作品（知乎文章）的正文：默认收起 4 行，点「展开全文」看全部 -->
@@ -71,6 +74,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:lineSpacingExtra="2dp"
+            android:textColor="@color/ink"
             android:textSize="13sp"
             android:visibility="gone" />
 

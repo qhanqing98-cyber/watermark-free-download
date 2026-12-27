@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/surface_bg"
+    android:background="@color/bg"
     android:orientation="vertical">
 
     <LinearLayout
@@ -28,7 +28,7 @@
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
             android:text="@string/browser_symbol_home"
-            android:textColor="@color/white"
+            android:textColor="@color/brand"
             android:textSize="18sp" />
 
         <com.google.android.material.button.MaterialButton
@@ -42,7 +42,7 @@
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
             android:text="@string/browser_symbol_back"
-            android:textColor="@color/white"
+            android:textColor="@color/ink"
             android:textSize="20sp" />
 
         <com.google.android.material.button.MaterialButton
@@ -56,7 +56,7 @@
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
             android:text="@string/browser_symbol_forward"
-            android:textColor="@color/white"
+            android:textColor="@color/ink"
             android:textSize="20sp" />
 
         <com.google.android.material.button.MaterialButton
@@ -70,7 +70,7 @@
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
             android:text="@string/browser_symbol_refresh"
-            android:textColor="@color/white"
+            android:textColor="@color/ink"
             android:textSize="17sp" />
 
         <EditText
@@ -84,8 +84,8 @@
             android:inputType="textUri"
             android:maxLines="1"
             android:selectAllOnFocus="true"
-            android:textColor="#222222"
-            android:textColorHint="#888888"
+            android:textColor="@color/ink"
+            android:textColorHint="@color/ink_soft"
             android:textSize="13sp" />
 
         <com.google.android.material.button.MaterialButton
@@ -99,7 +99,7 @@
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
             android:text="@string/browser_btn_go"
-            android:textColor="@color/white"
+            android:textColor="@color/brand"
             android:textSize="13sp" />
     </LinearLayout>
 
@@ -109,9 +109,9 @@
         android:layout_width="match_parent"
         android:layout_height="3dp"
         android:max="100"
+        android:progressTint="@color/brand"
         android:visibility="gone" />
 
-    <!-- 首页：常用网站网格 + 添加自定义网站 -->
     <ScrollView
         android:id="@+id/homePanel"
         android:layout_width="match_parent"

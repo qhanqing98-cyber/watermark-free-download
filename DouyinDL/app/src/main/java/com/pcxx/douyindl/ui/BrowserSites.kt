@@ -42,6 +42,11 @@ object BrowserSites {
         save(ctx, custom(ctx).filterNot { it.id == id })
     }
 
+    /** 清空所有用户自定义网站（内置站点不受影响） */
+    fun clearCustom(ctx: Context) {
+        save(ctx, emptyList())
+    }
+
     /** 补齐协议：用户只填 example.com 也能打开 */
     fun normalizeUrl(raw: String): String {
         val t = raw.trim()

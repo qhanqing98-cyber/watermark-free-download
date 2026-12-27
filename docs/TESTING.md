@@ -630,3 +630,30 @@
 
 - ⚠️ 真机界面观感 / 浏览器首页点击、添加、长按删除、自定义站点持久化未实测
 - ⚠️ 内置站点在 WebView 移动 UA 下的可用性未逐个验证（部分站点可能要求登录或 App 内打开）
+
+## v2.3.0 黑色青绿主题 + 底部功能栏 + 正式化扩展 · 2026-12-27 · lead
+
+### 做了什么
+
+- 主题改为黑色 + 青绿色（`colors.xml` / `themes.xml` 用 `Theme.Material3.Dark.NoActionBar`，`bg #0A0F0E`、`brand #14D6B4`），
+  全部布局 / 卡片 / 输入框 / 角标适配深色
+- 主界面改为底部导航四页签：解析 / 浏览 / 下载 / 设置；`MainActivity` 变外壳，四个常驻 Fragment（show/hide 保留状态），
+  分享 / 点击链接（`singleTop` + `onNewIntent`）直接进解析页
+- 新增「下载」页：队列进度 + 本轮记录（最多 50 条，仅内存），支持取消全部、复制直链、清空记录；
+  `DownloadQueue` 改为多监听 + 历史记录
+- 新增「设置」页：检查更新、诊断模式开关（持久化到 `SettingsStore`）、日志显示 / 清空 / 复制、清除浏览器缓存与自定义网站、关于
+- 浏览页嗅探列表改为展示视频标题（页面标题 > 文件名 > 域名 > 网页视频），不再给用户看链接；底部嗅探栏 / 首页 / 自定义网站保留
+- `BrowserActivity` / `activity_browser.xml` 已移除，逻辑迁入 `BrowserFragment` / `fragment_browser.xml`
+
+### 验证
+
+- `pwsh -File scripts/check.ps1 -Publish` 退出码 0；验签通过；`versionCode=21 versionName=2.3.0`；
+  交付包 `DouyinDL-APK/无水印下载_v2.3.0.apk`（旧 `v2.2.0` 本地包已移除）
+- 已提交推送 main 并发布 GitHub Release `v2.3.0`，上传 APK 与 `update.json` 并回读核对
+
+### 未验证（真机没连）
+
+- ⚠️ 真机观感 / 底部导航切换 / 各页签状态保留未实测
+- ⚠️ 浏览器嗅探标题取值（页面标题 / 文件名 / 域名）与勾选下载未真机实测
+- ⚠️ 下载页任务状态刷新、取消全部、复制直链未真机实测
+- ⚠️ 设置页检查更新、诊断日志、清除浏览器数据未真机实测

@@ -6,7 +6,9 @@ import android.content.DialogInterface
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -16,8 +18,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.GridLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.pcxx.douyindl.R
@@ -25,64 +27,117 @@ import com.pcxx.douyindl.core.Diag
 import com.pcxx.douyindl.core.Http
 import com.pcxx.douyindl.core.Urls
 import com.pcxx.douyindl.core.WebViewUtil
-import com.pcxx.douyindl.databinding.ActivityBrowserBinding
 import com.pcxx.douyindl.databinding.DialogAddSiteBinding
+import com.pcxx.douyindl.databinding.FragmentBrowserBinding
 import com.pcxx.douyindl.download.DownloadNaming
 import com.pcxx.douyindl.download.DownloadQueue
 import com.pcxx.douyindl.model.MediaPost
+import com.pcxx.douyindl.platform.web.SniffEntry
 import com.pcxx.douyindl.platform.web.WebSniff
 import com.pcxx.douyindl.platform.web.WebSniffer
 
 /**
- * App 内网页浏览 + 视频嗅探模式。
+ * 「浏览」页签：App 内网页浏览 + 视频嗅探。
  *
- * 顶部地址栏 / 后退前进 / 刷新，中间是可见 WebView；底部显示已嗅探数量：
+ * 首页是常用网站 / 自定义网站网格；打开网页后底部实时显示已嗅探数量：
  *   - 「一键下载」：把当前捕获到的全部视频地址交给 [DownloadQueue] 保存到相册
- *   - 点「已嗅探 N 个」：弹出列表勾选部分条目再下载
+ *   - 点「已嗅探 N 个」：弹出列表（显示视频标题）勾选部分条目再下载
  *
  * 嗅探采集与隐藏解析器共用 [WebSniffer]（`shouldInterceptRequest` 主通道 + 页面探针兜底）。
- * 不覆盖 [DownloadQueue.listener]：下载进度继续由主界面 / 通知栏展示。
  */
 @SuppressLint("SetJavaScriptEnabled")
-class BrowserActivity : AppCompatActivity() {
+class BrowserFragment : Fragment() {
 
     companion object {
-        const val EXTRA_URL = "url"
-
         /** 从输入文本里提取首个 http(s) 链接作为起始页；没有就返回空 */
         fun startUrlFrom(text: String?): String =
             text?.let { Urls.extract(it).firstOrNull() }.orEmpty()
     }
 
-    private lateinit var b: ActivityBrowserBinding
+    private var _b: FragmentBrowserBinding? = null
+    private val b get() = _b!!
+
     private lateinit var permissions: DownloadPermissions
     private lateinit var siteAdapter: SiteAdapter
     private val sniffer = WebSniffer()
+    private var pendingUrl: String? = null
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        b = ActivityBrowserBinding.inflate(layoutInflater)
-        setContentView(b.root)
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?,
+    ): View {
+        _b = FragmentBrowserBinding.inflate(inflater, container, false)
+        return b.root
+    }
 
-        permissions = DownloadPermissions(this) { toast(getString(R.string.toast_permission)) }
-
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        permissions = DownloadPermissions(requireActivity() as AppCompatActivity) {
+            toast(getString(R.string.toast_permission))
+        }
         setupSiteGrid()
         setupWebView()
         setupToolbar()
         setupSniffBar()
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                when {
-                    b.homePanel.visibility == View.VISIBLE -> finish()
-                    b.webView.canGoBack() -> b.webView.goBack()
-                    else -> showHome()
-                }
-            }
-        })
-
-        val startUrl = intent.getStringExtra(EXTRA_URL).orEmpty().trim()
-        if (startUrl.isNotBlank()) loadUrl(startUrl) else showHome()
+        showHome()
         refreshSniffUi()
+        pendingUrl?.let { url ->
+            pendingUrl = null
+            loadUrl(url)
+        }
+    }
+
+    override fun onDestroyView() {
+        _b?.let { WebViewUtil.destroy(it.root, it.webView) }
+        _b = null
+        super.onDestroyView()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (_b != null && !isHidden) b.webView.onResume()
+    }
+
+    override fun onPause() {
+        if (_b != null && !isHidden) b.webView.onPause()
+        super.onPause()
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        val binding = _b ?: return
+        if (hidden) {
+            binding.webView.onPause()
+            hideKeyboard()
+        } else {
+            binding.webView.onResume()
+        }
+    }
+
+    /** 供主界面「浏览网页」快捷入口调用：切到本页并打开指定链接 */
+    fun openUrl(url: String) {
+        if (_b == null) {
+            pendingUrl = url
+        } else {
+            loadUrl(url)
+        }
+    }
+
+    /** 系统返回键：页面内先回退网页历史，再回首页；已在首页返回 false 交给主界面处理 */
+    fun handleBack(): Boolean {
+        val binding = _b ?: return false
+        return when {
+            binding.homePanel.visibility == View.VISIBLE -> false
+            binding.webView.canGoBack() -> {
+                binding.webView.goBack()
+                true
+            }
+            else -> {
+                showHome()
+                true
+            }
+        }
     }
 
     // ---------------- 首页：常用网站 / 自定义网站 ----------------
@@ -92,23 +147,24 @@ class BrowserActivity : AppCompatActivity() {
             onClick = { site -> loadUrl(site.url) },
             onLongClick = { site -> onSiteLongClick(site) },
         )
-        b.rvSites.layoutManager = GridLayoutManager(this, 4)
+        b.rvSites.layoutManager = GridLayoutManager(requireContext(), 4)
         b.rvSites.adapter = siteAdapter
         b.btnAddSite.setOnClickListener { showAddSiteDialog() }
     }
 
     private fun showHome() {
-        b.homePanel.visibility = View.VISIBLE
-        b.webView.visibility = View.GONE
-        b.etAddress.setText("")
-        b.etAddress.clearFocus()
+        val binding = _b ?: return
+        binding.homePanel.visibility = View.VISIBLE
+        binding.webView.visibility = View.GONE
+        binding.etAddress.setText("")
+        binding.etAddress.clearFocus()
         hideKeyboard()
-        siteAdapter.submit(BrowserSites.all(this))
+        siteAdapter.submit(BrowserSites.all(requireContext()))
     }
 
     private fun showAddSiteDialog() {
         val db = DialogAddSiteBinding.inflate(layoutInflater)
-        val dialog = MaterialAlertDialogBuilder(this)
+        val dialog = MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.browser_site_add_title)
             .setView(db.root)
             .setNegativeButton(R.string.btn_later, null)
@@ -126,8 +182,8 @@ class BrowserActivity : AppCompatActivity() {
                 toast(getString(R.string.browser_site_url_invalid))
                 return@setOnClickListener
             }
-            BrowserSites.add(this, name, url)
-            siteAdapter.submit(BrowserSites.all(this))
+            BrowserSites.add(requireContext(), name, url)
+            siteAdapter.submit(BrowserSites.all(requireContext()))
             toast(getString(R.string.browser_site_added))
             dialog.dismiss()
         }
@@ -138,17 +194,19 @@ class BrowserActivity : AppCompatActivity() {
             toast(getString(R.string.browser_site_builtin_tip))
             return
         }
-        MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.browser_site_delete_title)
             .setMessage(getString(R.string.browser_site_delete_confirm, site.name))
             .setNegativeButton(R.string.btn_later, null)
             .setPositiveButton(R.string.browser_site_delete) { _, _ ->
-                BrowserSites.remove(this, site.id)
-                siteAdapter.submit(BrowserSites.all(this))
+                BrowserSites.remove(requireContext(), site.id)
+                siteAdapter.submit(BrowserSites.all(requireContext()))
                 toast(getString(R.string.browser_site_deleted))
             }
             .show()
     }
+
+    // ---------------- WebView ----------------
 
     private fun setupWebView() {
         val wv = b.webView
@@ -171,15 +229,17 @@ class BrowserActivity : AppCompatActivity() {
 
         wv.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                b.progress.progress = newProgress
-                b.progress.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+                val binding = _b ?: return
+                binding.progress.progress = newProgress
+                binding.progress.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
             }
         }
         wv.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                val binding = _b ?: return
                 if (url != null) {
                     sniffer.onPageStarted(url)
-                    if (!b.etAddress.hasFocus()) b.etAddress.setText(url)
+                    if (!binding.etAddress.hasFocus()) binding.etAddress.setText(url)
                 }
             }
 
@@ -192,17 +252,20 @@ class BrowserActivity : AppCompatActivity() {
                 val ref = request?.requestHeaders?.get("Referer")
                 val before = sniffer.count()
                 sniffer.onRequest(u, ref)
-                if (sniffer.count() != before) runOnUiThread { refreshSniffUi() }
+                if (sniffer.count() != before) {
+                    activity?.runOnUiThread { if (_b != null) refreshSniffUi() }
+                }
                 return null
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
-                if (url != null && !b.etAddress.hasFocus()) b.etAddress.setText(url)
+                val binding = _b ?: return
+                if (url != null && !binding.etAddress.hasFocus()) binding.etAddress.setText(url)
                 // 兜底通道：再问一遍 <video>/<source> 与 performance 资源
                 view?.evaluateJavascript(WebSniffer.PROBE_JS) { raw ->
                     val before = sniffer.count()
                     sniffer.onProbe(raw)
-                    if (sniffer.count() != before) refreshSniffUi()
+                    if (sniffer.count() != before && _b != null) refreshSniffUi()
                 }
             }
 
@@ -226,7 +289,8 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     private fun openAddress() {
-        val raw = b.etAddress.text?.toString().orEmpty().trim()
+        val binding = _b ?: return
+        val raw = binding.etAddress.text?.toString().orEmpty().trim()
         if (raw.isBlank()) return
         val url = normalizeUrl(raw)
         if (url == null) {
@@ -234,7 +298,7 @@ class BrowserActivity : AppCompatActivity() {
             return
         }
         hideKeyboard()
-        b.etAddress.clearFocus()
+        binding.etAddress.clearFocus()
         loadUrl(url)
     }
 
@@ -249,12 +313,15 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     private fun loadUrl(url: String) {
+        val binding = _b ?: return
         val clean = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://$url"
-        b.homePanel.visibility = View.GONE
-        b.webView.visibility = View.VISIBLE
+        binding.homePanel.visibility = View.GONE
+        binding.webView.visibility = View.VISIBLE
         Diag.log("PAGE", "浏览器打开 ${clean.take(100)}")
-        b.webView.loadUrl(clean)
+        binding.webView.loadUrl(clean)
     }
+
+    // ---------------- 嗅探栏 ----------------
 
     private fun setupSniffBar() {
         b.btnSniffList.setOnClickListener { showSniffList() }
@@ -266,22 +333,22 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     private fun refreshSniffUi() {
+        val binding = _b ?: return
         val n = sniffer.count()
-        b.btnSniffList.text = if (n > 0) {
+        binding.btnSniffList.text = if (n > 0) {
             getString(R.string.browser_sniff_count, n)
         } else {
             getString(R.string.browser_sniff_none)
         }
-        b.btnSniffDownload.isEnabled = n > 0
-        b.btnSniffClear.isEnabled = n > 0
+        binding.btnSniffDownload.isEnabled = n > 0
+        binding.btnSniffClear.isEnabled = n > 0
     }
 
     private fun currentPageUrl(): String {
-        val u = b.webView.url.orEmpty()
+        val u = _b?.webView?.url.orEmpty()
         return if (u.startsWith("http://") || u.startsWith("https://")) u else ""
     }
 
-    /** 一键下载：把当前捕获到的全部视频地址加入全局下载队列 */
     private fun downloadAll() {
         val snapshot = sniffer.entries()
         if (snapshot.isEmpty()) {
@@ -292,20 +359,20 @@ class BrowserActivity : AppCompatActivity() {
         enqueue(post, post.items.indices.toList())
     }
 
-    /** 点「已嗅探 N 个」：列表勾选要下的条目（默认全选） */
+    /** 点「已嗅探 N 个」：列表显示标题 + 类型，勾选要下的条目（默认全选） */
     private fun showSniffList() {
         val snapshot = sniffer.entries()
         if (snapshot.isEmpty()) {
             toast(getString(R.string.browser_toast_nothing_sniffed))
             return
         }
-        val labels = snapshot.mapIndexed { i, (url, _) ->
-            val kind = WebSniff.kindOf(url)
-            val tag = if (kind == "hls") "HLS" else WebSniff.extOf(url).uppercase()
-            getString(R.string.browser_sniff_item, i + 1, tag, url.take(90))
+        val labels = snapshot.mapIndexed { i, entry ->
+            val kind = WebSniff.kindOf(entry.url)
+            val tag = if (kind == "hls") "HLS" else WebSniff.extOf(entry.url).uppercase()
+            getString(R.string.browser_sniff_item, i + 1, entry.title.take(60), tag)
         }.toTypedArray()
         val checked = BooleanArray(snapshot.size) { true }
-        MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.browser_sniff_dialog_title)
             .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
             .setNegativeButton(R.string.btn_later, null)
@@ -321,7 +388,7 @@ class BrowserActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun buildPost(snapshot: List<Pair<String, String>>): MediaPost? =
+    private fun buildPost(snapshot: List<SniffEntry>): MediaPost? =
         sniffer.buildPost(
             id = WebSniff.idOf(currentPageUrl()),
             fallbackTitle = getString(R.string.browser_default_title),
@@ -329,8 +396,9 @@ class BrowserActivity : AppCompatActivity() {
         )
 
     private fun enqueue(post: MediaPost, indexes: List<Int>) {
+        val ctx = context ?: return
         permissions.ensureStorage {
-            val n = DownloadQueue.enqueue(this, post, indexes, DownloadNaming::baseName)
+            val n = DownloadQueue.enqueue(ctx, post, indexes, DownloadNaming::baseName)
             if (n == 0) {
                 toast(getString(R.string.toast_download_busy))
             } else {
@@ -341,26 +409,12 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     private fun hideKeyboard() {
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-        imm?.hideSoftInputFromWindow(b.etAddress.windowToken, 0)
+        val ctx = context ?: return
+        val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(_b?.etAddress?.windowToken, 0)
     }
 
     private fun toast(msg: String) {
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        b.webView.onResume()
-    }
-
-    override fun onPause() {
-        b.webView.onPause()
-        super.onPause()
-    }
-
-    override fun onDestroy() {
-        WebViewUtil.destroy(b.root, b.webView)
-        super.onDestroy()
+        context?.let { Toast.makeText(it, msg, Toast.LENGTH_SHORT).show() }
     }
 }

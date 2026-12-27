@@ -7,11 +7,11 @@ import android.provider.Settings
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.pcxx.douyindl.R
 import com.pcxx.douyindl.core.AppInfo
 import com.pcxx.douyindl.core.Diag
-import com.pcxx.douyindl.databinding.ActivityMainBinding
 import com.pcxx.douyindl.update.Updater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -25,7 +25,7 @@ import java.io.File
  */
 class UpdateController(
     private val activity: AppCompatActivity,
-    private val binding: ActivityMainBinding,
+    private val button: MaterialButton,
     private val setStatus: (String, Boolean) -> Unit,
     private val toast: (String) -> Unit,
 ) {
@@ -36,7 +36,7 @@ class UpdateController(
     private var pendingInstallApk: File? = null
 
     fun bind() {
-        binding.btnCheckUpdate.setOnClickListener { checkUpdate() }
+        button.setOnClickListener { checkUpdate() }
     }
 
     /** 从设置页返回时调用：权限已给就继续安装 */
@@ -51,15 +51,15 @@ class UpdateController(
     private fun checkUpdate() {
         if (checking) return
         checking = true
-        binding.btnCheckUpdate.isEnabled = false
-        binding.btnCheckUpdate.text = activity.getString(R.string.btn_checking_update)
+        button.isEnabled = false
+        button.text = activity.getString(R.string.btn_checking_update)
         setStatus(activity.getString(R.string.status_checking_update), true)
 
         activity.lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { Updater.fetchLatest() }
             checking = false
-            binding.btnCheckUpdate.isEnabled = true
-            binding.btnCheckUpdate.text = activity.getString(R.string.btn_check_update)
+            button.isEnabled = true
+            button.text = activity.getString(R.string.btn_check_update)
             val currentName = AppInfo.versionName(activity)
 
             result.fold(

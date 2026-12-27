@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * 全局下载队列（单例，进程内）：一个工人协程**逐条**执行，前面下完才下一条。
@@ -50,10 +51,23 @@ object DownloadQueue {
 
         /** 队列的「等待数 / 是否有在跑」变了（主线程回调）；queue 空了也会回调一次 */
         fun onQueueChanged(queued: Int, running: Boolean)
+
+        /** 历史记录变了（任务完成 / 取消 / 清空记录） */
+        fun onHistoryChanged() {}
     }
 
-    @Volatile
-    var listener: Listener? = null
+    /** 多个页面（解析页 / 下载页）同时监听，用 CopyOnWriteArrayList 避免遍历时并发修改 */
+    private val listeners = CopyOnWriteArrayList<Listener>()
+
+    fun addListener(l: Listener) {
+        if (!listeners.contains(l)) listeners.add(l)
+    }
+
+    fun removeListener(l: Listener) {
+        listeners.remove(l)
+    }
+
+    private const val MAX_HISTORY = 50
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -62,6 +76,28 @@ object DownloadQueue {
     private var worker: Job? = null
     private var downloader: Downloader? = null
     private var appContext: Context? = null
+
+    /** 本轮结束的任务（最近的在最前），最多保留 [MAX_HISTORY] 条；只在内存里，进程结束即清空 */
+    private val historyList = ArrayList<Task>()
+
+    private fun recordHistory(t: Task) {
+        historyList.add(0, t)
+        while (historyList.size > MAX_HISTORY) historyList.removeAt(historyList.size - 1)
+        listeners.forEach { it.onHistoryChanged() }
+    }
+
+    fun history(): List<Task> = historyList.toList()
+
+    fun clearHistory() {
+        historyList.clear()
+        listeners.forEach { it.onHistoryChanged() }
+    }
+
+    /** 当前排队中 + 正在下载的任务（给下载页展示） */
+    fun activeTasks(): List<Task> = buildList {
+        running?.let { add(it) }
+        addAll(pending)
+    }
 
     /** 本轮（空闲 → 空闲）的计数，给界面 / 通知的收尾文案用 */
     var doneInRound = 0
@@ -127,6 +163,7 @@ object DownloadQueue {
             it.state = State.CANCELLED
             cancelledInRound++
             emitTask(it)
+            recordHistory(it)
         }
         DownloadCalls.cancelAll() // 立刻打断阻塞中的 OkHttp execute
         worker?.cancel()          // 让 runLoop 里的 withContext 抛 CancellationException 退出
@@ -175,6 +212,7 @@ object DownloadQueue {
                 if (next == State.DONE) doneInRound++ else failedInRound++
                 Diag.log("DL", "队列任务 ${t.key} → $next${if (t.message.isNotBlank()) "（${t.message}）" else ""}")
                 emitTask(t)
+                recordHistory(t)
                 emitQueue()
             }
         } finally {
@@ -187,18 +225,19 @@ object DownloadQueue {
                 }
                 running = null
                 emitTask(t)
+                recordHistory(t)
             }
             emitQueue()
         }
     }
 
     private fun emitTask(t: Task) {
-        listener?.onTaskChanged(t)
+        listeners.forEach { it.onTaskChanged(t) }
         DownloadService.refresh()
     }
 
     private fun emitQueue() {
-        listener?.onQueueChanged(pending.size, running != null)
+        listeners.forEach { it.onQueueChanged(pending.size, running != null) }
         if (isActive) {
             DownloadService.refresh()
         } else {
