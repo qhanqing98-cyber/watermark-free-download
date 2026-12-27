@@ -3,7 +3,7 @@
 把**抖音 / 小红书 / 微信公众号 / 微博**里的图文、视频无水印内容存到手机相册；知乎专栏文章可提取标题 + 正文文本一键复制。复制分享链接 → 打开 App → 解析 → 保存，全程不需要电脑。
 
 - 包名 `com.pcxx.douyindl`（沿用旧名，可覆盖安装旧版）
-- 当前版本 **v2.0.0**（分层重构版）；安装包：`DouyinDL-APK/无水印下载_v2.0.0.apk`
+- 当前版本 **v2.1.0**（App 内浏览网页 + 一键嗅探下载）；安装包：`DouyinDL-APK/无水印下载_v2.1.0.apk`
 
 ---
 
@@ -17,6 +17,10 @@
 4. 点卡片上的「全部保存到相册」，或点单张只存那一张
 
 **方式 B：分享直达**：在抖音 / 小红书里「分享 → 更多」→ 选「无水印下载」，App 自动打开并解析。
+
+**方式 C：App 内浏览网页嗅探**：点输入卡片下方「浏览网页（嗅探视频）」→ 在 App 内打开任意网页并播放视频 →
+底部显示「已嗅探 N 个视频」→ 点「一键下载」把全部地址存到相册（点「已嗅探 N 个视频」可勾选其中几条再下）。
+嗅探跨页面累计，可点「清空」重来；下载仍走全局下载队列 / 通知栏进度。
 
 **检查更新**：标题栏右上角「检查更新」→ 读 GitHub Releases 最新版本的 `update.json`（`qhanqing98-cyber/watermark-free-download`，地址 `releases/latest/download/update.json`，不走 API）
 → 有新版弹窗显示更新说明 →「立即更新」下载 APK → 校验包名 / 签名证书 / versionCode 后调起系统安装界面
@@ -43,7 +47,7 @@
 | 微信公众号 | ✅ 图文文章 + ✅ 图片消息（图集，取原图，真机实测通过） | ❌ 暂不支持 | — |
 | 微博 | ✅ 多图实测通过（原图改用 `/large/`） | ✅（视频字段已实测） | ✅ 实况照片（另存 `_live.mp4`） |
 | 知乎 | ✅ 专栏文章（只出标题 + 正文文本，图片不提取） | — | — |
-| 网页（通用） | — | ✅ 任意网页：隐藏 WebView 嗅探 m3u8 / mp4（尽力而为，见下） | — |
+| 网页（通用） | — | ✅ 任意网页：隐藏 WebView 嗅探 m3u8 / mp4；也支持 App 内浏览网页后一键下载（尽力而为） | — |
 
 解析出来的内容：标题、正文、作者昵称、头像、封面、全部原图 / 无水印视频直链。
 
@@ -102,8 +106,8 @@ scripts/release.ps1  发版：构建 → 生成 update.json → push → 建 Git
 research/            抓取探针（Playwright / Node），复现结论用
 DouyinDL/            源码（Kotlin 单模块）
   app/src/main/java/com/pcxx/douyindl/
-    ui/          MainActivity · PostAdapter · MediaAdapter · UpdateController · ClipboardHelper
-    platform/    Platforms（注册表）· douyin/ · xhs/ · wechat/ · weibo/ · zhihu/ · web/
+    ui/          MainActivity · BrowserActivity · PostAdapter · MediaAdapter · UpdateController · ClipboardHelper · DownloadPermissions
+    platform/    Platforms（注册表）· douyin/ · xhs/ · wechat/ · weibo/ · zhihu/ · web/（WebSniffer 共用采集器）
     model/       Platform · MediaPost · MediaItem
     core/        Diag · Http · PageJson · Html · Urls · AppInfo · WebViewUtil
     download/    Downloader · GalleryWriter · DownloadNaming · HlsDownloader · DownloadQueue · DownloadService

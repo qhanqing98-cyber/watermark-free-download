@@ -24,8 +24,6 @@ class WebSniffResolver : LinkResolver {
     override suspend fun resolve(url: String): ResolvedLink? {
         val clean = Urls.preferHttps(url.substringBefore('#'))
         if (!clean.startsWith("http://") && !clean.startsWith("https://")) return null
-        return ResolvedLink(platform, idOf(clean), clean)
+        return ResolvedLink(platform, WebSniff.idOf(clean), clean)
     }
-
-    private fun idOf(url: String): String = url.hashCode().toUInt().toString(16)
 }

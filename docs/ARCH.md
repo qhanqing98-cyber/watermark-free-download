@@ -13,6 +13,8 @@ ui/           界面与流程编排（不认识任何平台细节）
   MediaAdapter      卡片内九宫格（保存中 / 已保存状态）
   UpdateController  检查更新 → 弹窗 → 下载校验 → 调起安装（从 MainActivity 拆出）
   ClipboardHelper   系统剪贴板读写薄封装
+  BrowserActivity   App 内网页浏览 + 嗅探：底部一键下载 / 勾选下载（复用 WebSniffer + DownloadQueue）
+  DownloadPermissions 下载前权限（存储 / 通知，主界面与浏览器共用）
 
 platform/     平台接入层
   LinkResolver      接口：文本里有没有我的链接 + 短链跟随成 pageUrl
@@ -24,7 +26,7 @@ platform/     平台接入层
   wechat/           WechatLinkResolver · WechatParser（纯 HTTP）· WechatArticle（HTML→模型）
   weibo/            WeiboLinkResolver · WeiboParser（纯 HTTP，免 cookie）· WeiboStatus（JSON→模型）
   zhihu/            ZhihuLinkResolver · ZhihuParser（WebView 过 zse-ck 挑战）· ZhihuArticle（DOM 文本→模型）
-  web/              WebSniffResolver（兜底，认领剩余链接）· WebSniffParser（隐藏 WebView 嗅探 m3u8/mp4）· WebSniff（URL 归类）
+  web/              WebSniffResolver（兜底，认领剩余链接）· WebSniffParser（隐藏 WebView 嗅探）· WebSniffer（采集器，浏览器共用）· WebSniff（URL 归类 / id）
 
 model/        平台无关模型
   Platform          枚举：id / label / album（相册子目录）/ referer

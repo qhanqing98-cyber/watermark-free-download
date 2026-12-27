@@ -83,4 +83,27 @@
     <string name="notif_channel_name">下载任务</string>
     <string name="notif_channel_desc">显示正在下载的视频进度</string>
     <string name="notif_download_title">正在下载</string>
+
+    <!-- App 内浏览器 + 视频嗅探模式 -->
+    <string name="btn_open_browser">浏览网页（嗅探视频）</string>
+    <string name="browser_hint_address">输入网址，例如 https://example.com</string>
+    <string name="browser_btn_go">打开</string>
+    <string name="browser_btn_back">后退</string>
+    <string name="browser_btn_forward">前进</string>
+    <string name="browser_btn_refresh">刷新</string>
+    <string name="browser_symbol_back">‹</string>
+    <string name="browser_symbol_forward">›</string>
+    <string name="browser_symbol_refresh">↻</string>
+    <string name="browser_default_title">网页视频</string>
+    <string name="browser_sniff_none">已嗅探 0 个视频</string>
+    <string name="browser_sniff_count">已嗅探 %1$d 个视频</string>
+    <string name="browser_btn_sniff_clear">清空</string>
+    <string name="browser_btn_sniff_download">一键下载</string>
+    <string name="browser_sniff_dialog_title">选择要下载的视频</string>
+    <string name="browser_sniff_item">%1$d. [%2$s] %3$s</string>
+    <string name="browser_sniff_download_selected">下载选中</string>
+    <string name="browser_toast_nothing_sniffed">还没有嗅探到视频，先播放一下页面里的视频</string>
+    <string name="browser_toast_queued">已加入下载队列 %1$d 项，进度见通知栏</string>
+    <string name="browser_toast_no_selection">没有选中任何视频</string>
+    <string name="browser_toast_invalid_url">请输入有效的网址</string>
 </resources>

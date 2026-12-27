@@ -580,3 +580,32 @@
 - `versionCode 17 → 18`、`versionName 1.11.0 → 2.0.0`
 - `pwsh -File scripts/check.ps1 -Publish` 退出码 0；验签通过；交付包 `DouyinDL-APK/无水印下载_v2.0.0.apk`；旧的 `无水印下载_v1.11.0.apk` 已移除
 - 真机未连，未做安装/覆盖升级验证
+
+## App 内网页浏览 + 一键嗅探下载（v2.0.0 重新构建） · 2026-12-27 · lead
+
+### 做了什么
+
+- 新增 `ui/BrowserActivity`（`activity_browser.xml`）：可见 WebView + 地址栏 / 后退 / 前进 / 刷新；
+  底部「已嗅探 N 个视频」→「一键下载」全部入队，点数量可弹窗勾选部分条目下载
+- 抽出 `platform/web/WebSniffer`：`shouldInterceptRequest` 主通道 + 页面探针兜底的采集逻辑，
+  由隐藏解析器 `WebSniffParser` 与浏览器模式共用（不复制两份规则）
+- `WebSniff.idOf` 统一通用网页作品 id；新增 `ui/DownloadPermissions` 统一主界面与浏览器的存储 / 通知权限
+- 主界面输入卡片新增「浏览网页（嗅探视频）」入口；浏览器不覆盖 `DownloadQueue.listener`，下载进度仍由主界面 / 通知栏展示
+
+### 验证
+
+- `pwsh -File scripts/check.ps1 -Publish` 退出码 0；验签通过；`versionCode=18 versionName=2.0.0`；
+  交付包 `DouyinDL-APK/无水印下载_v2.0.0.apk`（已覆盖为含浏览器模式的新构建）
+
+### 未验证（真机没连）
+
+- ⚠️ 浏览器模式真机实测：打开页面、播放触发嗅探、底部计数刷新、一键下载 / 勾选下载落相册
+- ⚠️ 只嗅探 m3u8 / mp4 等直链，`blob:`（MSE）与 DRM 仍抓不到（与隐藏嗅探一致）
+- ⚠️ 浏览器内嗅探结果跨页面累计，需手动点「清空」；未做按页自动清空
+
+## v2.1.0 发版（App 内浏览网页 + 嗅探） · 2026-12-27 · lead
+
+- `versionCode 18 → 19`、`versionName 2.0.0 → 2.1.0`
+- `pwsh -File scripts/check.ps1 -Publish` 退出码 0；验签通过；交付包 `DouyinDL-APK/无水印下载_v2.1.0.apk`；旧的 `无水印下载_v2.0.0.apk` 已移除
+- 已提交并推送 main，创建 GitHub Release `v2.1.0`，上传 APK 与 `update.json` 并回读核对
+- 真机未连，浏览器模式实际嗅探 / 下载未做真机验证

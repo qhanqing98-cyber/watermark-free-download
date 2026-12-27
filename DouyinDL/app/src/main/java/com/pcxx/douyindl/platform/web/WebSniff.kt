@@ -31,4 +31,7 @@ object WebSniff {
         for (e in FILE_EXTS) if (path.endsWith(e)) return e.substring(1)
         return "mp4"
     }
+
+    /** 通用网页作品的 id：URL 哈希（同一条链接去重、同名文件用） */
+    fun idOf(url: String): String = url.hashCode().toUInt().toString(16)
 }

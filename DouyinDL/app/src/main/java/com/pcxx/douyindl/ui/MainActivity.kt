@@ -1,15 +1,10 @@
 package com.pcxx.douyindl.ui
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.pcxx.douyindl.R
@@ -35,18 +30,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var b: ActivityMainBinding
     private lateinit var adapter: PostAdapter
     private lateinit var updateController: UpdateController
-
-    private var pendingAction: (() -> Unit)? = null
+    private lateinit var permissions: DownloadPermissions
 
     /** 诊断面板最多显示的行数 */
     private val debugTailLines = 12
 
     /** 最近一次解析成功的作品，供「复制原始数据」使用 */
     private var lastPost: MediaPost? = null
-
-    /** Android 13+ 通知权限：拒绝也不影响下载（只是看不到通知栏进度），不拦流程 */
-    private val notifPermLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* 允许与否都继续 */ }
 
     /** 下载队列的界面回调：把任务状态同步到九宫格 + 状态行（主线程） */
     private val queueListener = object : DownloadQueue.Listener {
@@ -72,18 +62,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val permLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            val act = pendingAction
-            pendingAction = null
-            if (granted && act != null) act()
-            else if (!granted) toast(getString(R.string.toast_permission))
-        }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
+        permissions = DownloadPermissions(this) { toast(getString(R.string.toast_permission)) }
 
         adapter = PostAdapter(
             onSaveAll = { post -> savePost(post) },
@@ -96,6 +79,7 @@ class MainActivity : AppCompatActivity() {
 
         b.btnPaste.setOnClickListener { readClipboard(auto = false) }
         b.btnParse.setOnClickListener { startParse() }
+        b.btnBrowser.setOnClickListener { openBrowser() }
         b.btnCopyLinksTop.setOnClickListener { copyAllParsedLinks() }
         b.btnClearLog.setOnClickListener { Diag.clear(); renderDebug() }
         b.btnCopyRaw.setOnClickListener { copyRawJson() }
@@ -236,25 +220,16 @@ class MainActivity : AppCompatActivity() {
             toast(getString(R.string.toast_download_busy))
             return
         }
-        ensureNotificationPermission()
-    }
-
-    /** Android 13+ 首次下载时请求通知权限（前台服务的进度通知）；拒绝也不影响下载 */
-    private fun ensureNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            runCatching { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-        }
+        permissions.ensureNotification()
     }
 
     private fun savePost(post: MediaPost) {
-        ensureStorage { startDownload(post, post.items.indices.toList()) }
+        permissions.ensureStorage { startDownload(post, post.items.indices.toList()) }
     }
 
     private fun saveOne(post: MediaPost, index: Int) {
         if (index !in post.items.indices) return
-        ensureStorage { startDownload(post, listOf(index)) }
+        permissions.ensureStorage { startDownload(post, listOf(index)) }
     }
 
     // ---------------- 复制 ----------------
@@ -306,6 +281,16 @@ class MainActivity : AppCompatActivity() {
         toast(getString(R.string.toast_raw_copied, raw.length))
     }
 
+    // ---------------- 浏览器嗅探模式 ----------------
+
+    /** 打开 App 内浏览器：输入框里有链接就作为起始页，没有就打开空白地址栏 */
+    private fun openBrowser() {
+        val start = BrowserActivity.startUrlFrom(b.etInput.text?.toString())
+        val intent = Intent(this, BrowserActivity::class.java)
+        if (start.isNotBlank()) intent.putExtra(BrowserActivity.EXTRA_URL, start)
+        startActivity(intent)
+    }
+
     // ---------------- 杂项 ----------------
 
     private fun applyDebugMode(on: Boolean) {
@@ -326,20 +311,6 @@ class MainActivity : AppCompatActivity() {
     private fun setStatus(text: String, busy: Boolean) {
         b.tvStatus.text = text
         b.progress.visibility = if (busy) View.VISIBLE else View.GONE
-    }
-
-    private fun ensureStorage(action: () -> Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            action()
-            return
-        }
-        val granted = ContextCompat.checkSelfPermission(
-            this, Manifest.permission.WRITE_EXTERNAL_STORAGE
-        ) == PackageManager.PERMISSION_GRANTED
-        if (granted) action() else {
-            pendingAction = action
-            permLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        }
     }
 
     private fun toast(msg: String) {
