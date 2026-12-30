@@ -694,3 +694,24 @@
 ### 未验证（真机没连）
 - ⚠️ 启动图标在桌面 / 圆形图标 / 各厂商启动器下的实际观感未真机查看（仅确认矢量路径在自适应安全区内）
 - ⚠️ 浏览页内置 3 个站点在 App 内 WebView 的加载与嗅探未真机复测
+
+## v2.3.3 检查更新加入自建云服务器源 · 2026-12-30 · lead
+
+### 改动
+- `update/Updater.kt`：新增 `CLOUD_UPDATE_URL = https://app.elis0.cloud:8443/releases/update.json` 作为**首选**源，
+  GitHub Releases 保留为兜底（`UPDATE_SOURCES` 按序请求）；两个源都成功时**比 versionCode 取更高者**，
+  全部失败才抛最后一次异常；每个源的结果 / 失败原因写 `UPDATE` 阶段日志
+- `ui/UpdateController.kt`：日志文案「最新 release」→「最新版本」
+- `research/upd_verify.js`：改为双源探测 + 取 versionCode 最高者，再下载其 APK 校验大小 / PK 头
+- 文档同步：`AGENTS.md`（更新源两处说明）、`README.md`、`docs/ARCH.md`；版本号 `versionCode 23 → 24`、`versionName 2.3.2 → 2.3.3`
+
+### 验证
+- `node research/upd_verify.js`：两个源均 200，云源 `versionCode=23 versionName=2.3.2`、
+  其 APK `app-2.3.2.apk` 200 / 5809751 字节 / PK 头 true，大小与 `size` 一致
+- `pwsh -File scripts/check.ps1 -Publish` 退出码 0；验签通过；`versionCode=24 versionName=2.3.3`；
+  交付包 `DouyinDL-APK/无水印下载_v2.3.3.apk`（旧 `v2.3.2` 本地包已移除）
+
+### 未验证（真机没连）
+- ⚠️ 真机「检查更新」走云源 / 云源不可用回退 GitHub 两条路径未实测（仅用 Node 探针模拟同样的请求与字段解析）
+- ⚠️ 云源当前仍是 v2.3.2（`versionCode=23`），v2.3.3 发布到 GitHub 后由「取更高者」逻辑发现；
+  云服务器侧的 `update.json` / APK 更新由云服务器窗口负责，未在本轮执行

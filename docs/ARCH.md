@@ -59,7 +59,7 @@ download/
   DownloadService   前台服务（foregroundServiceType=dataSync）：通知栏「正在下载 x/y」+「取消下载」；队列空即停
 
 update/
-  Updater           检查更新：GitHub Releases releases/latest → 比版本名 → 下载 APK → 签名/版本号校验
+  Updater           检查更新：云服务器 update.json（首选）+ GitHub Releases（兜底）取版本号高者 → 下载 APK → 签名/版本号校验
 
 App.kt        Coil ImageLoader：通过 Platform.refererForHost 注入平台 Referer
 ```

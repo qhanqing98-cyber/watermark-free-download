@@ -57,8 +57,11 @@
 
 ## 检查更新（update/Updater）
 
-- 唯一来源：`https://github.com/qhanqing98-cyber/watermark-free-download/releases/latest/download/update.json`（最新 release 的 `update.json` 附件，**不用 `api.github.com`**：未登录 60 次/小时/IP，实测被共享出口打光过 → 403，且国内常不通）
+- 两个来源（`Updater.UPDATE_SOURCES` 按顺序请求，**都成功时比 versionCode 取更高的那个**，全部失败才抛错）：
+  1. **自建云服务器（首选）**：`https://app.elis0.cloud:8443/releases/update.json`（`CLOUD_UPDATE_URL`，自己的主机，随时可发，不依赖 GitHub 连通性）
+  2. **GitHub Releases（兜底）**：`https://github.com/qhanqing98-cyber/watermark-free-download/releases/latest/download/update.json`（最新 release 的 `update.json` 附件，**不用 `api.github.com`**：未登录 60 次/小时/IP，实测被共享出口打光过 → 403，且国内常不通）
 - `update.json` 字段：`versionCode` / `versionName` / `url` / `size` / `notes`；有 `versionCode` 就先比它，没有才退回比 `versionName` 数字段
+- 改更新源地址改 `update/Updater.kt` 的 `CLOUD_UPDATE_URL` / `UPDATE_SOURCES`；两个源写入 `update.json` 的格式必须一致（`parseUpdateJson` 同一套字段）
 - 下载到 `getExternalFilesDir("apk")`，**必须先过 `verifyApk`**：包名一致 + 签名证书字节一致（API 28+ `GET_SIGNING_CERTIFICATES`，26/27 退 `GET_SIGNATURES`）+ versionCode 更高，任一不过直接丢弃
 - 安装：`REQUEST_INSTALL_PACKAGES` 权限；`canRequestPackageInstalls()` 为 false 时跳 `ACTION_MANAGE_UNKNOWN_APP_SOURCES`，`onResume` 里回来接着装；FileProvider authority `${applicationId}.fileprovider`，`res/xml/file_paths.xml` 写 `external-files-path path="apk/"`
 - 发新版本：改 `versionCode` +1 / `versionName` → commit → `pwsh -File scripts/release.ps1 -Notes "更新说明"`（内部：`check.ps1 -Publish` → 生成 update.json → `git push` → 建 release `v{versionName}` → 上传 `watermark-free-download_v{versionName}.apk` + `update.json` → 不带 token 回读核对）

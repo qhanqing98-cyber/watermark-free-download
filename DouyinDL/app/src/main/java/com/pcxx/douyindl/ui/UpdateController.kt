@@ -64,7 +64,7 @@ class UpdateController(
 
             result.fold(
                 onSuccess = { info ->
-                    Diag.log("UPDATE", "最新 release v${info.versionName}，附件 ${info.apkName}")
+                    Diag.log("UPDATE", "最新版本 v${info.versionName}，附件 ${info.apkName}")
                     if (Updater.hasUpdate(info, AppInfo.versionCode(activity), currentName)) {
                         setStatus(activity.getString(R.string.status_update_available, info.versionName), false)
                         showUpdateDialog(info)

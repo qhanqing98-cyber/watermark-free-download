@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import com.pcxx.douyindl.core.Diag
 import com.pcxx.douyindl.core.Http
 import okhttp3.Request
 import org.json.JSONObject
@@ -11,13 +12,16 @@ import java.io.File
 import java.io.IOException
 
 /**
- * 检查更新：读 GitHub Releases 里最新版本附带的 `update.json`。
+ * 检查更新：依次读多个源的 `update.json`，取版本号最高的那个。
  *
- * - 地址是**稳定的**：`https://github.com/{owner}/{repo}/releases/latest/download/update.json`
+ * - **自建云服务器（首选）**：`https://app.elis0.cloud:8443/releases/update.json`
+ *   （自己的主机，随时可发；HTTPS 有效证书，不依赖 GitHub 连通性）。
+ * - **GitHub Releases（兜底）**：`https://github.com/{owner}/{repo}/releases/latest/download/update.json`
  *   （GitHub 会把 latest release 的 `update.json` 附件 302 过去，OkHttp 自动跟随）。
+ * - 两个源都成功时**比 versionCode 取更高的**：某一侧还没同步时，另一侧的新版仍然能被发现。
  * - 不用 `api.github.com`：未登录 60 次/小时/IP，实测被共享出口打光过（403 rate limit exceeded），
  *   而且该域名在国内常不通；下载附件这条链路没有 API 配额。
- * - `update.json` 由 `scripts/release.ps1` 每次发版生成并上传，格式见 [parseUpdateJson]。
+ * - `update.json` 格式见 [parseUpdateJson]。
  * - 下载完**必须**过 [verifyApk]：包名一致、签名证书与当前应用一致、versionCode 更高，
  *   任一不满足直接抛错，不把来路不明的 APK 交给安装器。
  */
@@ -26,7 +30,14 @@ object Updater {
     /** 与 git remote 一致 */
     const val REPO = "qhanqing98-cyber/watermark-free-download"
 
+    /** 自建云服务器更新源（首选） */
+    const val CLOUD_UPDATE_URL = "https://app.elis0.cloud:8443/releases/update.json"
+
+    /** GitHub Releases 更新源（兜底） */
     const val UPDATE_URL = "https://github.com/$REPO/releases/latest/download/update.json"
+
+    /** 检查顺序：云服务器在前，GitHub 在后 */
+    private val UPDATE_SOURCES = listOf(CLOUD_UPDATE_URL, UPDATE_URL)
 
     /** 非浏览器 UA，避免拿到 HTML 错误页 */
     private const val UA = "wushuiyin-update-check"
@@ -40,17 +51,39 @@ object Updater {
         val size: Long,
     )
 
+    /** 逐个源请求；单个源失败只记日志继续下一个，全部失败才抛最后一次的异常 */
     fun fetchLatest(): Result<UpdateInfo> = runCatching {
+        var best: UpdateInfo? = null
+        var lastError: Throwable? = null
+        for (url in UPDATE_SOURCES) {
+            try {
+                val info = fetchFrom(url)
+                Diag.log("UPDATE", "更新源 $url → v${info.versionName}（versionCode=${info.versionCode}）")
+                if (best == null || isNewerInfo(info, best)) best = info
+            } catch (e: Exception) {
+                Diag.log("UPDATE", "更新源 $url 失败：${e.message}")
+                lastError = e
+            }
+        }
+        best ?: throw lastError ?: IOException("没有可用的更新源")
+    }
+
+    private fun fetchFrom(url: String): UpdateInfo {
         val req = Request.Builder()
-            .url(UPDATE_URL)
+            .url(url)
             .header("User-Agent", UA)
             .build()
         val (code, text) = Http.page.newCall(req).execute().use { resp ->
             resp.code to (resp.body?.string().orEmpty())
         }
         if (code != 200) throw IOException("HTTP $code")
-        parseUpdateJson(text)
+        return parseUpdateJson(text)
     }
+
+    /** 两个源都带 versionCode 时比 versionCode，否则退回比版本名数字段 */
+    private fun isNewerInfo(a: UpdateInfo, b: UpdateInfo): Boolean =
+        if (a.versionCode > 0 && b.versionCode > 0) a.versionCode > b.versionCode
+        else isNewer(a.versionName, b.versionName)
 
     /**
      * 解析 update.json：

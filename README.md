@@ -4,8 +4,8 @@
 支持 **抖音 / 小红书 / 微信公众号 / 微博** 的图文与视频，**知乎专栏**的标题与正文提取，以及**任意网页**的视频嗅探。
 
 - 包名：`com.pcxx.douyindl`（沿用旧包名，可直接覆盖安装）
-- 当前版本：**v2.3.2**
-- 安装包：[DouyinDL-APK/无水印下载_v2.3.2.apk](DouyinDL-APK/无水印下载_v2.3.2.apk)
+- 当前版本：**v2.3.3**
+- 安装包：[DouyinDL-APK/无水印下载_v2.3.3.apk](DouyinDL-APK/无水印下载_v2.3.3.apk)
 - 系统要求：Android 8.0+（minSdk 26）
 
 ---
@@ -67,8 +67,12 @@
 
 ### 检查更新
 
-设置页「检查更新」读取 GitHub Releases 最新版本的 `update.json`
-（`qhanqing98-cyber/watermark-free-download`，稳定地址 `releases/latest/download/update.json`，不走 API）：
+设置页「检查更新」依次读取两个源的 `update.json`，取版本号更高的那个（任一源失败自动用另一个）：
+
+1. 自建云服务器（首选）：`https://app.elis0.cloud:8443/releases/update.json`
+2. GitHub Releases（兜底）：`qhanqing98-cyber/watermark-free-download`，`releases/latest/download/update.json`（不走 API）
+
+流程：
 
 - 有新版：弹窗显示更新说明与安装包大小 →「立即更新」下载 APK
 - 下载完成：校验包名、签名证书、versionCode 后调起系统安装界面
