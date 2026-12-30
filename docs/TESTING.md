@@ -677,3 +677,20 @@
 
 ### 未验证（真机没连）
 - ⚠️ 抖音精选真实 DOM 的标题选择器 / 就近文本过滤效果未真机验证；若站点结构差异较大，可能仍走兜底标题 + 后缀区分
+
+## v2.3.2 桌面图标黑青配色 + 内置网站精简 · 2026-12-30 · lead
+
+### 改动
+- 启动图标改为黑色底（`#0A0F0E`）+ 青绿色「下载箭头入托盘」：
+  `drawable/ic_launcher_background.xml` 由抖音红改为主题黑，`drawable/ic_launcher_foreground.xml`
+  重画为青绿 U 形托盘（`#14D6B4`）+ 浅青绿下载箭头（`#7CF5E1`），适配自适应图标安全区
+- 浏览页内置网站精简为 3 个：小红书 / 抖音 / 哔哩哔哩（`res/values/arrays.xml`，名称与地址一一对应）
+- 版本号 `versionCode 22 → 23`、`versionName 2.3.1 → 2.3.2`；README 同步
+
+### 验证
+- `pwsh -File scripts/check.ps1 -Publish` 退出码 0；验签通过；`versionCode=23 versionName=2.3.2`；
+  交付包 `DouyinDL-APK/无水印下载_v2.3.2.apk`（旧 `v2.3.1` 本地包已移除）
+
+### 未验证（真机没连）
+- ⚠️ 启动图标在桌面 / 圆形图标 / 各厂商启动器下的实际观感未真机查看（仅确认矢量路径在自适应安全区内）
+- ⚠️ 浏览页内置 3 个站点在 App 内 WebView 的加载与嗅探未真机复测

@@ -4,18 +4,18 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- 下载箭头 + 托盘 -->
+    <!-- 托盘：开口向上的 U 形（青绿色） -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,30 L54,52 M54,52 L44,42 M54,52 L64,42"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="5"
+        android:pathData="M37,52 L37,69 Q37,74 42,74 L66,74 Q71,74 71,69 L71,52"
+        android:strokeColor="#14D6B4"
+        android:strokeWidth="7"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
+    <!-- 下载箭头：竖线 + V 形箭头 -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M38,60 h32 v6 h-32 z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M40,70 h28 v4 a4,4 0 0 1 -4,4 h-20 a4,4 0 0 1 -4,-4 z" />
+        android:pathData="M54,29 L54,59 M43,48 L54,59 L65,48"
+        android:strokeColor="#7CF5E1"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>
