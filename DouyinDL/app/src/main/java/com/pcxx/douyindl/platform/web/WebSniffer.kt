@@ -233,6 +233,21 @@ class WebSniffer {
                 if (s.length < 2 || s.length > 120) return true;
                 return false;
               }
+              // 播放器 / 导航里的按钮文案：短句命中这些词整行丢弃，避免被当成视频标题
+              var NOISE = /(稍后再看|添加至|不感兴趣|作者声明|相关推荐|大家都在搜|打开APP|下载APP|客户端|网页全屏|小窗|画中画|投屏|清屏|连播|智能|倍速|全屏|弹幕|发送|举报|复制链接|收藏|点赞|评论|分享|关注|粉丝|已关注|私信|登录|注册|搜索|首页|推荐|精选|直播|放映厅|短剧|小游戏|通知|消息|投稿|发布作品|壁纸|充钻石|观看历史|我的喜欢|我的收藏|我的作品|更多|展开|收起|看相关|TA的作品|合集|原声|音乐)/;
+              function isNoise(line){
+                if (/^\d{1,2}:\d{2}$/.test(line)) return true;
+                if (/^\d+(\.\d+)?万?$/.test(line)) return true;
+                return line.length <= 16 && NOISE.test(line);
+              }
+              // 抖音精选卡片一行里带「时长 点赞数 标题 @作者 · 日期」，剥掉这些前后缀
+              function stripMeta(s){
+                var t = clean(s);
+                t = t.replace(/^\d{1,2}:\d{2}\s+/, '');
+                t = t.replace(/^\d+(\.\d+)?万?\s+/, '');
+                t = t.replace(/\s*@[^@\s]{1,30}\s*·\s*[^·]{1,16}$/, '');
+                return clean(t);
+              }
               function fromSelectors(root){
                 var sels = [
                   '[data-e2e="video-desc"]','[data-e2e*="video-desc"]','[data-e2e*="feed-desc"]','[data-e2e*="desc"]',
@@ -248,7 +263,7 @@ class WebSniffer {
                     var t = '';
                     if (el.tagName === 'META') t = clean(el.getAttribute('content'));
                     else if (visible(el)) t = clean(el.innerText || el.textContent);
-                    if (!generic(t)) return t;
+                    if (!generic(t) && !isNoise(t)) return t;
                   }
                 }
                 return '';
@@ -256,24 +271,32 @@ class WebSniffer {
               function fromNearby(v){
                 if (!v) return '';
                 var el = v;
-                for (var d=0; d<7 && el; d++, el = el.parentElement) {
+                for (var d=0; d<8 && el; d++, el = el.parentElement) {
                   var raw = (el.innerText || '').replace(/\r/g,'');
                   if (raw.length < 6) continue;
                   var lines = raw.split('\n');
                   var author = '';
-                  var desc = [];
-                  for (var i=0; i<lines.length; i++) {
-                    var line = clean(lines[i]);
-                    if (!line || line.length < 3 || line.length > 120) continue;
-                    if (/^@/.test(line)) { if (!author) author = line.split('·')[0].trim(); continue; }
-                    if (/^(首页|推荐|精选|关注|朋友|我的|搜索|登录|注册|下载|点赞|评论|收藏|分享|看相关|更多|展开|收起|清屏|连播|智能|倍速|全屏|作者声明|举报|不感兴趣|发送|请输入|热门|视频|直播|用户|音乐|合集|相关推荐|TA的作品|大家都在搜|抖音|©|京ICP|京公网安备)/.test(line)) continue;
+                  var cands = [];
+                  for (var i=0; i<lines.length && i<80; i++) {
+                    var rawLine = clean(lines[i]);
+                    if (!rawLine) continue;
+                    if (/^@/.test(rawLine)) { if (!author) author = rawLine.split('·')[0].trim(); continue; }
+                    var line = stripMeta(rawLine);
+                    if (!line || line.length < 4 || line.length > 160) continue;
+                    if (isNoise(line)) continue;
                     if (/^[\d\s\.:：\/]+$/.test(line)) continue;
                     if (!/[\u4e00-\u9fa5A-Za-z]{2,}/.test(line)) continue;
                     if (generic(line)) continue;
-                    desc.push(line);
-                    if (desc.length >= 2) break;
+                    cands.push(line);
+                    if (cands.length >= 5) break;
                   }
-                  var joined = clean((author ? author + ' ' : '') + desc.join(' '));
+                  if (!cands.length) continue;
+                  // 优先带话题标签的、较长的描述行；避免把按钮 / 导航短句当标题
+                  var pick = '';
+                  for (var a=0; a<cands.length; a++) if (cands[a].indexOf('#') >= 0) { pick = cands[a]; break; }
+                  if (!pick) for (var b=0; b<cands.length; b++) if (cands[b].length >= 8) { pick = cands[b]; break; }
+                  if (!pick) pick = cands[0];
+                  var joined = clean((author ? author + ' ' : '') + pick);
                   if (joined && !generic(joined)) return joined;
                 }
                 return '';

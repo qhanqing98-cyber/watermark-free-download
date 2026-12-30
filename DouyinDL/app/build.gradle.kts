@@ -12,8 +12,8 @@ android {
         applicationId = "com.pcxx.douyindl"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
-        versionName = "2.3.3"
+        versionCode = 25
+        versionName = "2.3.4"
         vectorDrawables { useSupportLibrary = true }
     }
 

@@ -715,3 +715,30 @@
 - ⚠️ 真机「检查更新」走云源 / 云源不可用回退 GitHub 两条路径未实测（仅用 Node 探针模拟同样的请求与字段解析）
 - ⚠️ 云源当前仍是 v2.3.2（`versionCode=23`），v2.3.3 发布到 GitHub 后由「取更高者」逻辑发现；
   云服务器侧的 `update.json` / APK 更新由云服务器窗口负责，未在本轮执行
+
+## v2.3.4 嗅探标题过滤播放器按钮文案 · 2026-12-30 · lead
+
+### 问题
+- 真机在抖音页嗅探出的标题是「添加至稍后再看」（同标题被加后缀成「· 视频1」「· 视频2」），
+  原因是 `WebSniffer.PROBE_JS` 的 `fromNearby` 把播放器控件文字当成了描述行
+
+### 改动
+- `WebSniffer.PROBE_JS`：
+  - 新增 `NOISE` / `isNoise`：短句命中「稍后再看 / 添加至 / 清屏 / 连播 / 倍速 / 全屏 / 弹幕 / 不感兴趣 / 作者声明 / 打开APP …」等控件或导航词整行丢弃
+  - 新增 `stripMeta`：剥掉抖音精选卡片行首的「时长 点赞数」与行尾的「@作者 · 日期」
+  - `fromNearby` 改为收集候选行后优先取带 `#` 话题的、其次长度 ≥ 8 的，避免短按钮句抢先；祖先层数 7 → 8、单行上限 120 → 160
+  - `fromSelectors` 结果同样过 `isNoise`
+- 新增 `research/web_title_probe.js`：从 `WebSniffer.kt` 提取 `PROBE_JS`，用模拟 DOM 跑 3 条用例
+- `AGENTS.md` 通用网页嗅探一节同步标题来源与过滤规则；版本号 `versionCode 24 → 25`、`versionName 2.3.3 → 2.3.4`；README 同步
+
+### 验证
+- `node research/web_title_probe.js`（需 `NODE_PATH` 指向含 `playwright-core` 的目录）：
+  A 控件噪音 + 真实描述 → 取到描述 PASS；B 两张卡片各自标题且剥掉元信息 PASS；C 只有控件 → 不返回按钮文案 PASS
+- `pwsh -File scripts/check.ps1 -Publish` 退出码 0；验签通过；`versionCode=25 versionName=2.3.4`；
+  交付包 `DouyinDL-APK/无水印下载_v2.3.4.apk`（旧 `v2.3.3` 本地包已移除）
+- 用 Playwright（PC UA）抓了 `www.douyin.com/jingxuan` 真实卡片结构，确认标题行形如
+  `12:33 2820 <标题> @作者 · 1天前`，控件含 `稍后再看`
+
+### 未验证（真机没连）
+- ⚠️ 真机在抖音 App 内浏览页嗅探的实际标题未复测（本轮按真实卡片结构 + 模拟 DOM 验证）
+- ⚠️ 云服务器侧 `update.json` / APK 仍为 v2.3.2，需云服务器窗口同步

@@ -82,7 +82,7 @@
 ## 通用网页视频嗅探（platform/web + download/HlsDownloader）
 
 - 兜底平台 `Platform.WEB("web","网页","网页下载", referer="")`。`Platforms.resolveAll` 里**平台专属解析器先认领 URL，剩下的 http(s) 链接**才进 `WebSniffResolver`——别把它放到普通循环里，否则抖音等链接会被吞
-- 抓法（`WebSniffParser` / `WebSniffer`）：隐藏 WebView（UA_MOBILE）打开页面 → `shouldInterceptRequest` 记 URL（后台线程，用 ConcurrentHashMap）；`onPageFinished` 再 `evaluateJavascript` 问 `<video>/<source>` + `performance` 资源；页面完成后 6s 收网、总超时 25s。采集逻辑在 `WebSniffer`，与 App 内浏览页（`ui/BrowserFragment`）共用；浏览器底部「一键下载」把捕获地址打包成 `Platform.WEB` 的 `MediaPost` 交给 `DownloadQueue`；嗅探列表按视频标题（页面标题 > 文件名 > 域名）展示，不直接给用户看链接
+- 抓法（`WebSniffParser` / `WebSniffer`）：隐藏 WebView（UA_MOBILE）打开页面 → `shouldInterceptRequest` 记 URL（后台线程，用 ConcurrentHashMap）；`onPageFinished` 再 `evaluateJavascript` 问 `<video>/<source>` + `performance` 资源；页面完成后 6s 收网、总超时 25s。采集逻辑在 `WebSniffer`，与 App 内浏览页（`ui/BrowserFragment`）共用；浏览器底部「一键下载」把捕获地址打包成 `Platform.WEB` 的 `MediaPost` 交给 `DownloadQueue`；嗅探列表按视频标题（按 `<video>` 元素就近抓标题 > 页面标题 > 文件名 > 域名）展示，不直接给用户看链接；`PROBE_JS` 的 `fromNearby` 会过滤播放器控件文案（如「添加至稍后再看」「清屏」「连播」「倍速」等短句），并剥掉抖音精选卡片行首的「时长 点赞数」与行尾的「@作者 · 日期」，标题优先取带 `#` 话题或较长的描述行——别把过滤去掉，否则会退化成按钮文字
 - 只有 `.m3u8`（`hls=true`）与 `.mp4/.m4v/.mov/.webm/.flv/.mkv` 算视频；`.ts` 分片、图片、`blob:`、`data:` 一律不抓
 - Referer：`MediaItem.referer`（页面地址）。`Downloader.downloadOne` 用 `item.referer.ifBlank { platform.referer }`，空就不加该头
 - 下载：`Downloader.download` 看到 `item.hls` → `downloadHls` → `HlsDownloader.fetchToTemp`（master 选最高 BANDWIDTH → 逐片 → AES-128 可解）→ 返回 `Output(file, ext, mime)`：TS 分片存 `.ts`/`video/mp2t`，**fMP4（`#EXT-X-MAP`）存 `.mp4`/`video/mp4`**；**`#EXT-X-BYTERANGE` 发 Range，回 200 就本地切片** → 删临时文件
