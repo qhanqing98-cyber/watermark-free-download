@@ -23,6 +23,7 @@ research/*.mp4
 *.log
 .DS_Store
 Thumbs.db
+.trae/
 
 # 说明：以下文件是**故意**入库的，不要加进这里
 #   DouyinDL/keystore/douyindl.jks   签名证书（自用项目，口令在 app/build.gradle.kts）
